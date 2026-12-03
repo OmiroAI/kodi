@@ -22,7 +22,7 @@ def request(store, job, sha, provider):
     queued = time.time()
     busy = False
     with store.write(job):
-        row = store.db.execute("SELECT data FROM evidence WHERE job=0 AND sha='qwen' AND kind='review_request' AND json_extract(data,'$.job')=? ORDER BY id DESC LIMIT 1", (job,)).fetchone()
+        row = store.db.execute("SELECT data FROM evidence WHERE job=0 AND sha='qwen' AND kind='review_request' ORDER BY id DESC LIMIT 1").fetchone()
         previous = json.loads(row[0]) if row else None
         wait = store.db.execute("SELECT data FROM evidence WHERE job=? AND sha=? AND kind='review_admission_wait' ORDER BY id DESC LIMIT 1", (job, sha)).fetchone()
         wait = json.loads(wait[0]) if wait else None

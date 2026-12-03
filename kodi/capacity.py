@@ -15,8 +15,8 @@ def validate(config):
         return None
     if not isinstance(value, dict) or set(value) != {'stages', 'providers'}:
         raise ValueError('capacity requires stages and providers')
-    if not isinstance(value['stages'], dict) or set(value['stages']) not in ({'coding', 'qa'}, {'coding', 'qa', 'review'}):
-        raise ValueError('capacity stages require coding and qa')
+    if not isinstance(value['stages'], dict) or set(value['stages']) != {'coding', 'qa', 'review'}:
+        raise ValueError('capacity stages require coding, qa and review')
     if not isinstance(value['providers'], dict) or not value['providers']:
         raise ValueError('capacity providers must be a nonempty mapping')
     for group in value.values():
@@ -36,15 +36,12 @@ def acquire(store, job, stage, provider, limits, owner, expected_state=None):
             raise StaleClaim()
         if store.db.execute('SELECT 1 FROM capacity_claims WHERE job=? AND released IS NULL', (job,)).fetchone():
             raise RuntimeError('Existing worker capacity claim requires reconciliation')
+        occupied = store.db.execute('SELECT * FROM capacity_claims WHERE released IS NULL').fetchall()
         reason = None
-        if stage != 'review':
-            occupied = store.db.execute(
-                "SELECT stage,provider FROM capacity_claims WHERE released IS NULL AND stage!='review'"
-            ).fetchall()
-            if sum(r['stage'] == stage for r in occupied) >= limits['stages'][stage]:
-                reason = 'stage capacity: '+stage
-            elif sum(r['provider'] == provider for r in occupied) >= limits['providers'][provider]:
-                reason = 'provider capacity: '+provider
+        if sum(r['stage'] == stage for r in occupied) >= limits['stages'][stage]:
+            reason = 'stage capacity: '+stage
+        elif sum(r['provider'] == provider for r in occupied) >= limits['providers'][provider]:
+            reason = 'provider capacity: '+provider
         if reason:
             store.db.execute('INSERT INTO capacity_waits VALUES (?,?,?,?) ON CONFLICT(job) DO UPDATE SET reason=excluded.reason',
                              (job, stage, reason, time.time()))

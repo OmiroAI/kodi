@@ -152,8 +152,8 @@ function renderSystem() {
       .map((phase) =>
         metric(
           phase[0].toUpperCase() + phase.slice(1) + ' slots',
-          `${data.occupied.filter((r) => r.stage === phase).length} / ${phase === 'review' ? 'unlimited' : limits[phase]}`,
-          phase === 'coding' ? 'Different repositories can run concurrently' : phase === 'review' ? 'Independent reviews can run concurrently' : 'Bounded stage admission',
+          `${data.occupied.filter((r) => r.stage === phase).length} / ${limits[phase]}`,
+          phase === 'coding' ? 'Different repositories can run concurrently' : 'Bounded stage admission',
           '◉',
         ),
       )

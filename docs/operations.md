@@ -798,9 +798,3 @@ rejects a pinned model before starting a review, Kodi tries Neon, Carbon and
 Hydrogen at High effort in order, skipping models already rejected for that
 candidate. Each attempt records the model used. Exhausting the list reports
 a configuration failure. Operator-benchmarked routes keep their exact model.
-
-Independent reviews have no shared concurrency limit. A configured reviewer can
-serve multiple jobs at once. Older numeric review limits are accepted for
-compatibility. Kodi tracks each job's review until completion so duplicate
-requests for the same job still require reconciliation. Coding and QA retain
-their configured stage and provider limits.

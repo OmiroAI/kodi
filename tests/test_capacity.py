@@ -21,14 +21,15 @@ class CapacityTests(unittest.TestCase):
         self.store.update(row['id'], state=stage)
         return row['id']
 
-    def test_independent_reviews_share_provider_without_a_slot_ceiling(self):
-        self.limits['stages']['review'] = 1
-        jobs = [self.job(name, 'review') for name in ('a', 'b', 'c')]
-        for job in jobs:
-            self.assertTrue(acquire(self.store, job, 'review', 'qwen', self.limits, str(job)))
-        with self.assertRaisesRegex(RuntimeError, 'requires reconciliation'):
-            acquire(self.store, jobs[0], 'review', 'qwen', self.limits, 'duplicate')
-        self.assertEqual(len(status(self.store, jobs[0])['occupied']), len(jobs))
+    def test_atomic_provider_wait_does_not_reserve_stage(self):
+        first, second, other = [self.job(n, 'review') for n in ('a', 'b', 'c')]
+        self.assertTrue(acquire(self.store, first, 'review', 'qwen', self.limits, 'one'))
+        self.assertIsNone(acquire(self.store, second, 'review', 'qwen', self.limits, 'two'))
+        self.assertTrue(acquire(self.store, other, 'review', 'gemini', self.limits, 'three'))
+        restarted = Store(self.path)
+        self.addCleanup(restarted.db.close)
+        self.assertIn('provider', status(restarted, second)['wait']['reason'])
+        self.assertEqual(len(status(restarted, second)['occupied']), 2)
 
     def test_simultaneous_qa_admission_and_expired_lease(self):
         jobs = [self.job(n, 'qa') for n in ('a', 'b')]
@@ -212,6 +213,10 @@ class CapacityTests(unittest.TestCase):
         c = SimpleNamespace(store=self.store, config={'capacity': self.limits, 'repos': {'a': {}}})
         def quota(): raise QuotaExhausted('quota exhausted')
         with self.assertRaises(QuotaExhausted): call(c, job, 'review', 'gemini', quota)
+        self.assertEqual(status(self.store, job)['occupied'], [])
+        from kodi.failures import ReviewModelUnavailable
+        def rejected(): raise ReviewModelUnavailable()
+        with self.assertRaises(ReviewModelUnavailable): call(c, job, 'review', 'gemini', rejected)
         self.assertEqual(status(self.store, job)['occupied'], [])
         def uncertain(): raise RuntimeError('worker termination unknown')
         with self.assertRaises(RuntimeError): call(c, job, 'review', 'qwen', uncertain)

@@ -13,10 +13,7 @@ class ReliabilityTests(unittest.TestCase):
             path = Path(directory)/'state.db'
             first, second = Store(path), Store(path)
             job = first.enqueue('example:1', 'project', 'Review', 'Requirements')['id']
-            other = second.enqueue('example:other', 'project', 'Other review', 'Requirements')['id']
             with request(first, job, 'candidate', 'qwen'):
-                with request(second, other, 'candidate', 'qwen'):
-                    pass
                 with self.assertRaises(AdmissionBusy):
                     with request(second, job, 'candidate', 'qwen'):
                         self.fail('concurrent request admitted')
