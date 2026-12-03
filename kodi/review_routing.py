@@ -9,6 +9,7 @@ import re
 
 MODELS = {
     ('gemini', 'provider default'): ('google', True),
+    ('antigravity', 'gemini-4-neon-high'): ('google', True),
     ('antigravity', 'gemini-4-argon-high'): ('google', True),
     ('antigravity', 'gemini-3-flash'): ('google', True),
     ('antigravity', 'gemini-3.8-flash-low'): ('google', True),

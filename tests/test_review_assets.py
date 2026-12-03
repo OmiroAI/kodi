@@ -34,6 +34,17 @@ class ReviewAssetTests(unittest.TestCase):
         self.git('add','.'); self.git('commit','-m','candidate')
         return self.git('rev-parse','HEAD')
 
+    def test_compact_review_includes_exact_dependency_pin(self):
+        (self.checkout / 'vendor' / 'package').mkdir(parents=True)
+        self.git('update-index', '--add', '--cacheinfo', '160000,' + self.base + ',vendor/package')
+        self.git('commit', '-m', 'Pin dependency')
+        sha = self.git('rev-parse', 'HEAD')
+        diff, _, _ = review_material(self.checkout, self.base, sha, mode='compact')
+        self.assertIn('Subproject commit ' + self.base, diff)
+        self.assertIn('vendor/package', diff)
+        with self.assertRaisesRegex(RuntimeError, 'non-blob'):
+            review_material(self.checkout, self.base, sha, mode='qwen')
+
     def test_raw_without_nul_and_source_complete(self):
         sha=self.candidate(b'\xff\xfe\xfd\n')
         raw=subprocess.check_output(['git','diff',self.base,sha],cwd=self.checkout)

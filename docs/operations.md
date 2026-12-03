@@ -790,3 +790,10 @@ the configured cadence and collect again: exactly one batch should retain its
 source identity. Repeat collection and restart the store; no duplicate task should
 appear. Authorize that batch through the usual Ready workflow, and verify that
 promotion still requires exact source/test excerpts and all independent gates.
+
+For a large integrated candidate, an operator can set `review_diff_max_chars`
+in its repository entry (default 100,000, maximum 1,000,000) for compact
+tool-enabled review. Set `review_context_max_chars` high enough for the complete
+patch plus the review contract and QA context. Both limits reject overflow.
+Compact review displays dependency gitlinks as pinned commit changes alongside
+the manifest diff. The superproject does not include the dependency's source.
