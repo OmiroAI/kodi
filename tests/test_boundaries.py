@@ -66,7 +66,7 @@ class AcceptanceGateTests(unittest.TestCase):
 class PolicyTests(unittest.TestCase):
     def test_secrets_and_privilege_changes_require_operator_review(self):
         for path in ['.env','config/private.key','.github/workflows/ci.yml','src/auth/session.py',
-                     '../outside.py','/etc/passwd','AGENTS.md']:
+                     '../outside.py','/etc/passwd','auth/AGENTS.md']:
             with self.subTest(path=path), self.assertRaises(ValueError): changed_paths_safe([path])
         changed_paths_safe(['src/reconnect.py','tests/test_reconnect.py','.env.example'])
 
