@@ -31,7 +31,7 @@ SIGNALS = {'coding_budget_exhausted':'coding_budget', 'clarification_unavailable
            'ci_outage': 'ci_unavailable', 'provider_outage': 'provider_unavailable',
            'http_429': 'throttle', 'explicit_quota': 'quota',
            'http_401': 'configuration', 'http_403': 'configuration',
-           'invalid_configuration': 'configuration'}
+           'review_model_unavailable': 'configuration', 'invalid_configuration': 'configuration'}
 
 
 class DeliveryFailure(RuntimeError):
@@ -40,6 +40,11 @@ class DeliveryFailure(RuntimeError):
         self.retry_after = retry_after
         self.reset_at = reset_at
         super().__init__(summary(classify(self)))
+
+
+class ReviewModelUnavailable(DeliveryFailure):
+    def __init__(self):
+        super().__init__('review_model_unavailable')
 
 
 def classify(error):

@@ -2,6 +2,8 @@
 import json
 import uuid
 
+from .failures import ReviewModelUnavailable
+
 
 def execute(store, job, sha, provider, model, operation):
     parent = None
@@ -13,7 +15,13 @@ def execute(store, job, sha, provider, model, operation):
             finished = {r['token'] for r in records if r['status'] != 'claimed'}
             if any(r['token'] not in finished for r in claims):
                 raise RuntimeError('Interrupted review requires reconciliation')
-            same = [r for r in claims if r['provider'] == provider]
+            unavailable = {r['token'] for r in records if r['status'] == 'model_unavailable'}
+            # Older coordinators recorded preflight errors as generic failures.
+            # Once the CLI confirms retirement, these carry no verdict to clarify.
+            retired = {r['model'] for r in records if r['status'] == 'model_unavailable'}
+            unavailable.update(r['token'] for r in records
+                               if r['status'] == 'failed' and r['model'] in retired)
+            same = [r for r in claims if r['provider'] == provider and r['token'] not in unavailable]
             invalid = [r for r in records if r['status'] == 'invalid' and r['provider'] == provider]
             if len(invalid) >= 2:
                 raise RuntimeError('Verdict clarification budget exhausted')
@@ -29,6 +37,9 @@ def execute(store, job, sha, provider, model, operation):
             store.evidence(job, sha, 'review_verdict_attempt', dict(record, status=status, usage_ids=usage_ids))
         try:
             result = operation(store.review_context(job, sha), bool(same))
+        except ReviewModelUnavailable:
+            finish('model_unavailable')
+            raise
         except ValueError:
             finish('invalid')
             continue

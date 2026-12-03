@@ -90,6 +90,31 @@ class AttemptTests(unittest.TestCase):
         self.assertTrue(verdict['resolution_blockers'])
         self.assertEqual(len(self.store.findings(self.job)), 1)
 
+    def test_retired_gemini_retries_with_new_model_and_remembers_choice(self):
+        from kodi.coordinator import Coordinator
+        from kodi.failures import ReviewModelUnavailable
+        from unittest.mock import patch
+        c = Coordinator.__new__(Coordinator)
+        c.store, c.config = self.store, {'antigravity_model': 'gemini-3.8-flash-low'}
+        calls = []
+        def worker(config, *args, **kwargs):
+            calls.append(config['antigravity_model'])
+            if calls[-1] == 'gemini-3.8-flash-low':
+                raise ReviewModelUnavailable()
+            return dict(approved=True, criteria_met=True, simple=True,
+                        blocking_findings=[], summary='Reviewed'), {}, 1
+        from kodi.review_attempts import execute
+        def legacy_failure(*args):
+            raise RuntimeError('Unclassified worker failure')
+        with self.assertRaises(RuntimeError):
+            execute(self.store, self.job, 'sha', 'antigravity', 'gemini-3.8-flash-low', legacy_failure)
+        with patch('kodi.coordinator.run_worker', side_effect=worker):
+            for _ in range(2):
+                verdict = c.review_provider({'id': self.job}, Path(self.directory.name),
+                                            'sha', 'Source', 'antigravity')
+                self.assertEqual(verdict['model'], 'gemini-4-neon-high')
+        self.assertEqual(calls, ['gemini-3.8-flash-low', 'gemini-4-neon-high', 'gemini-4-neon-high'])
+
     def test_timings_are_distinct_and_counted_once(self):
         from kodi.usage import usage_report
         with request(self.store, self.job, 'sha', 'qwen') as admission:
