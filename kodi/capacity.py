@@ -5,6 +5,8 @@ import time
 import uuid
 from contextlib import contextmanager
 from .store import StaleClaim
+from .failures import ReviewModelUnavailable
+from .runner import QuotaExhausted
 
 
 def validate(config):
@@ -123,12 +125,9 @@ def admission(coordinator, job, stage, provider, expected_state=None):
             claim = store.db.execute('SELECT * FROM capacity_claims WHERE id=?', (token,)).fetchone()
             if claim['lease'] < time.time() or claim['snapshot'] != store.snapshot(job):
                 raise StaleClaim()
-    except Exception as error:
-        from .runner import QuotaExhausted
-        # Explicit quota exhaustion is a completed provider response; permit the
-        # existing configured fallback after releasing both primary dimensions.
-        if isinstance(error, QuotaExhausted):
-            completed = True
+    except (QuotaExhausted, ReviewModelUnavailable):
+        # The provider returned a terminal response before fallback dispatch.
+        completed = True
         raise
     finally:
         store.capacity_token = None

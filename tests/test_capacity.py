@@ -221,6 +221,10 @@ class CapacityTests(unittest.TestCase):
         def quota(): raise QuotaExhausted('quota exhausted')
         with self.assertRaises(QuotaExhausted): call(c, job, 'review', 'gemini', quota)
         self.assertEqual(status(self.store, job)['occupied'], [])
+        from kodi.failures import ReviewModelUnavailable
+        def rejected(): raise ReviewModelUnavailable()
+        with self.assertRaises(ReviewModelUnavailable): call(c, job, 'review', 'gemini', rejected)
+        self.assertEqual(status(self.store, job)['occupied'], [])
         def uncertain(): raise RuntimeError('worker termination unknown')
         with self.assertRaises(RuntimeError): call(c, job, 'review', 'qwen', uncertain)
         self.assertEqual(len(status(self.store, job)['occupied']), 1)
