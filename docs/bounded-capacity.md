@@ -1,7 +1,6 @@
 # Bounded worker admission
 
-Worker capacity is opt-in. Without `capacity`, the existing single active-job
-queue rule remains in effect. An operator can configure a disposable coordinator
+Worker capacity is opt-in. Without `capacity`, coding and QA keep serialized admission. Independent reviews can overlap. An operator can configure a disposable coordinator
 with the following complete policy; this does not change a running installation:
 
 ```json
@@ -14,7 +13,7 @@ with the following complete policy; this does not change a running installation:
 ```
 
 Each limit must be an integer from 1 to 64 (booleans are rejected). Configure
-capacity for every provider used, including QA and any configured review fallback.
+capacity for each coding and QA provider. Reviewer-only providers need no entry.
 Repository coding ownership still applies: concurrent coding tasks must belong
 to different repositories. Delivery updates and merges retain the existing
 exclusive lock, remote identity checks, current-base validation and acceptance

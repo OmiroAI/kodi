@@ -11,6 +11,7 @@ import threading
 from urllib.parse import urlsplit, parse_qs
 
 from .coordinator import Coordinator
+from . import capacity
 from .delivery_lock import acquire, status as lock_status
 from .job_control import inspect as inspect_job, control
 from .native_board import STAGES
@@ -144,8 +145,8 @@ class Dashboard:
             return {'demo': self.demo, 'stages': STAGES, 'tasks': tasks,
                     'repositories': [{'key': key, 'enabled': r.get('enabled', True),
                                       'auto_merge': r.get('auto_merge', False)} for key, r in self.config['repos'].items()],
-                    'capacity': self.config.get('capacity'),
-                    'occupied': [dict(r) for r in c.store.db.execute('SELECT job,stage,provider FROM capacity_claims WHERE released IS NULL')],
+                    'capacity': capacity.displayed_limits(self.config),
+                    'occupied': capacity.status(c.store, None, self.config)['occupied'],
                     'invocations': [dict(r) for r in c.store.db.execute("SELECT job,stage FROM invocations WHERE status='running'")],
                     'delivery_lock': lock_status(self.config['state_dir'])}
 

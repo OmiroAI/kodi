@@ -28,7 +28,7 @@ def validate(config):
 
 def acquire(store, job, stage, provider, limits, owner, expected_state=None):
     """Reserve both dimensions in one write transaction, or reserve neither."""
-    if provider not in limits['providers']:
+    if stage != 'review' and provider not in limits['providers']:
         raise ValueError('Provider has no configured capacity')
     with store.write(job):
         current = store.get(job)
@@ -145,8 +145,22 @@ def call(coordinator, job, stage, provider, function, expected_state=None):
         return function()
 
 
-def status(store, job):
+def displayed_limits(config):
+    limits = config.get('capacity') or {'stages': {'coding': 1, 'qa': 1}}
+    return {**limits, 'stages': {**limits['stages'], 'review': 'unlimited'}}
+
+
+def status(store, job, config=None):
     rows = store.db.execute('SELECT id,job,stage,provider,owner,generation,heartbeat,lease FROM capacity_claims WHERE released IS NULL').fetchall()
     wait = store.db.execute('SELECT * FROM capacity_waits WHERE job=?', (job,)).fetchone()
-    return {'occupied': [{**dict(r), 'uncertain': r['lease'] < time.time()} for r in rows], 'wait': None if wait is None else
+    occupied = [{**dict(r), 'uncertain': r['lease'] < time.time()} for r in rows]
+    if config is not None and not config.get('capacity'):
+        # Without capacity scheduling, the verdict ledger owns review attempts.
+        active = store.db.execute("""SELECT e.job, json_extract(e.data,'$.provider') AS provider
+            FROM jobs j JOIN evidence e ON e.id=(
+              SELECT MAX(id) FROM evidence WHERE job=j.id AND kind='review_verdict_attempt')
+            WHERE j.state='review' AND json_extract(e.data,'$.status')='claimed'""")
+        occupied.extend({'job': r['job'], 'stage': 'review', 'provider': r['provider']}
+                        for r in active if not any(a['job']==r['job'] for a in occupied))
+    return {'occupied': occupied, 'wait': None if wait is None else
             {'stage': wait['stage'], 'reason': wait['reason'], 'seconds': max(0, time.time()-wait['started'])}}

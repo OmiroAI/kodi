@@ -30,13 +30,26 @@ class CapacityTests(unittest.TestCase):
         self.assertIn('provider', status(self.store, second)['wait']['reason'])
 
     def test_independent_reviews_share_provider_without_a_slot_ceiling(self):
-        self.limits['stages']['review'] = 1
+        del self.limits['stages']['review']
+        del self.limits['providers']['qwen']
+        validate({'capacity': self.limits})
         jobs = [self.job(name, 'review') for name in ('a', 'b', 'c')]
         for job in jobs:
             self.assertTrue(acquire(self.store, job, 'review', 'qwen', self.limits, str(job)))
         with self.assertRaisesRegex(RuntimeError, 'requires reconciliation'):
             acquire(self.store, jobs[0], 'review', 'qwen', self.limits, 'duplicate')
         self.assertEqual(len(status(self.store, jobs[0])['occupied']), len(jobs))
+
+    def test_default_status_reports_inflight_review_and_unlimited_limit(self):
+        from kodi.capacity import displayed_limits
+        job = self.job('first', 'review')
+        self.store.evidence(job, 'sha', 'review_verdict_attempt', {'status': 'claimed', 'provider': 'gemini'})
+        self.assertEqual(status(self.store, job, {})['occupied'],
+                         [{'job': job, 'stage': 'review', 'provider': 'gemini'}])
+        self.store.evidence(job, 'sha', 'review_verdict_attempt', {'status': 'complete', 'provider': 'gemini'})
+        self.assertEqual(status(self.store, job, {})['occupied'], [])
+        for config in ({}, {'capacity': self.limits}):
+            self.assertEqual(displayed_limits(config)['stages']['review'], 'unlimited')
 
     def test_simultaneous_qa_admission_and_expired_lease(self):
         jobs = [self.job(n, 'qa') for n in ('a', 'b')]

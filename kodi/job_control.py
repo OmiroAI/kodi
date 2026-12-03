@@ -29,7 +29,7 @@ def inspect(store, job):
         'SELECT id FROM evidence WHERE job=? ORDER BY id', (job,))]
     plan['requests'] = [dict(r) for r in store.db.execute(
         "SELECT id,job,sha,kind,data FROM evidence WHERE job=? AND kind='review_verdict_attempt' "
-        "UNION ALL SELECT id,job,sha,kind,data FROM evidence WHERE id=(SELECT MAX(id) FROM evidence WHERE job=0 AND kind='review_request' AND json_extract(data,'$.job')=?) ORDER BY id", (job,job))]
+        "UNION ALL SELECT id,job,sha,kind,data FROM evidence WHERE id=(SELECT MAX(id) FROM evidence WHERE job IN (0,?) AND kind='review_request' AND json_extract(data,'$.job')=?) ORDER BY id", (job,job,job))]
     plan['budgets'] = [dict(r) for r in store.db.execute(
         'SELECT action,candidate,attempts FROM recovery_attempts WHERE job=? ORDER BY action,candidate', (job,))]
     plan['executor'] = latest(store, job, 'executor_identity')
@@ -162,7 +162,7 @@ def reconcile(store, job, plan, reference):
             store.evidence(job, row['sha'], 'review_verdict_attempt',
                            {**data, 'status': 'invalid', 'reconciled': reference})
     if request and request['job'] == job and request['status'] == 'running':
-        store.evidence(0, 'qwen', 'review_request', {**request, 'status': 'reconciled', 'reference': reference})
+        store.evidence(job, request['candidate'], 'review_request', {**request, 'status': 'reconciled', 'reference': reference})
     store.db.execute("UPDATE invocations SET status='reconciled' WHERE id=?", (running[0]['id'],))
     store.db.execute('UPDATE capacity_claims SET released=? WHERE job=? AND released IS NULL', (time.time(), job))
     if store.get(job)['state'] not in ('paused', 'discarded'):

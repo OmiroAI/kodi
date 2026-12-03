@@ -106,8 +106,9 @@ def _submit(c, repo_key, workspace, pr_url, title, requirements, author, deliver
     if github.remote_head(repo['github_repo'], branch) != sha:
         raise RuntimeError('Push the workspace commit to the PR branch before submitting')
     active = c.store.db.execute("""SELECT 1 FROM jobs WHERE state IN
-        ('coding','qa','publishing','merge_pending','merge_updating') OR
-        (state='review' AND (?=0 OR pr_url=? OR (repo=? AND branch=?))) OR
+        ('publishing','merge_pending','merge_updating') OR
+        (state IN ('coding','qa') AND ?=0) OR
+        (state IN ('coding','qa','review') AND (pr_url=? OR (repo=? AND branch=?))) OR
         (state NOT IN ('done','cancelled') AND EXISTS
          (SELECT 1 FROM evidence WHERE job=jobs.id AND kind='merge_maintenance'
           AND id>COALESCE((SELECT MAX(id) FROM evidence WHERE job=jobs.id AND kind='merge_released'),0)))""", (bool(c.config.get('capacity')), pr_url, repo_key, branch)).fetchone()
