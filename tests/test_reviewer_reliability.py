@@ -119,6 +119,49 @@ class AttemptTests(unittest.TestCase):
             c.review_provider({'id': self.job}, Path(self.directory.name), 'other', 'Source', 'antigravity')
         self.assertEqual(calls, ['gemini-3.8-flash-low', 'gemini-4-neon-high', 'gemini-4-neon-high'])
 
+    def test_retired_models_stay_skipped_after_fallback_transport_failure(self):
+        from kodi.coordinator import Coordinator
+        from kodi.failures import DeliveryFailure, ReviewModelUnavailable
+        from unittest.mock import patch
+        c = Coordinator.__new__(Coordinator)
+        c.store, c.config = self.store, {'antigravity_model': 'gemini-3.8-flash-low'}
+        verdict = dict(approved=True, criteria_met=True, simple=True,
+                       blocking_findings=[], summary='Reviewed')
+        with patch('kodi.coordinator.run_worker', side_effect=[
+                ReviewModelUnavailable(), DeliveryFailure('provider_outage'), (verdict, {}, 1)]) as worker:
+            args = ({'id': self.job}, Path(self.directory.name), 'sha', 'Source', 'antigravity')
+            with self.assertRaises(DeliveryFailure):
+                c.review_provider(*args)
+            self.assertTrue(c.review_provider(*args)['approved'])
+        self.assertEqual([call.args[0]['antigravity_model'] for call in worker.call_args_list],
+                         ['gemini-3.8-flash-low', 'gemini-4-neon-high', 'gemini-4-neon-high'])
+
+    def test_model_exhaustion_and_operator_pinned_route(self):
+        import json
+        from kodi.coordinator import Coordinator
+        from kodi.failures import ReviewModelUnavailable, classify
+        from unittest.mock import patch
+        c = Coordinator.__new__(Coordinator)
+        c.store, c.config = self.store, {}
+        with patch('kodi.coordinator.run_worker', side_effect=ReviewModelUnavailable()) as worker:
+            with self.assertRaises(ReviewModelUnavailable) as exhausted:
+                c.review_provider({'id': self.job}, Path(self.directory.name), 'sha', 'source', 'antigravity')
+            self.assertEqual([call.args[0]['antigravity_model'] for call in worker.call_args_list],
+                             ['gemini-4-neon-high', 'gemini-4-carbon-high', 'gemini-4-hydrogen-high'])
+            outcome = classify(exhausted.exception)
+            self.assertEqual((outcome['category'], outcome['reason'], outcome['retry_eligible']),
+                             ('configuration', 'review_model_unavailable', False))
+            worker.reset_mock()
+            c.config = {'antigravity_model': 'gemini-4-argon-high',
+                        'selected_review_route': {'classification': 'docs', 'primary': {'provider': 'antigravity'}}}
+            with self.assertRaises(ReviewModelUnavailable):
+                c.review_provider({'id': self.job}, Path(self.directory.name), 'pinned', 'source', 'antigravity')
+            worker.assert_called_once()
+            self.assertEqual(worker.call_args.args[0]['antigravity_model'], 'gemini-4-argon-high')
+            metric = json.loads(self.store.db.execute(
+                "SELECT data FROM evidence WHERE sha='pinned' AND kind='review_routing_metrics'").fetchone()[0])
+            self.assertEqual((metric['outcome'], metric['fallback']), ('failed', False))
+
     def test_timings_are_distinct_and_counted_once(self):
         from kodi.usage import usage_report
         with request(self.store, self.job, 'sha', 'qwen') as admission:
