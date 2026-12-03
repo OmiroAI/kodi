@@ -1595,8 +1595,7 @@ class Coordinator:
         for waiting in self.store.db.execute("SELECT * FROM jobs WHERE state='review_wait' ORDER BY id").fetchall():
             pending = delayed_review.latest(self.store, waiting['id'])
             if (pending and pending['status'] == 'waiting' and time.time() >= pending['next_retry_at']
-                    and not self.store.repository_blocker(waiting)
-                    and (self.config.get('capacity') or not self.store.db.execute("SELECT 1 FROM jobs WHERE state IN ('coding','qa','publishing','merge_updating','merge_pending')").fetchone())):
+                    and not self.store.repository_blocker(waiting)):
                 if getattr(self, '_control_cycle', False): self.dispatch(waiting, 'review_retry')
                 else: self.resume_review(waiting)
         ready_ids = None

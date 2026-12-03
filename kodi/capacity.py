@@ -74,8 +74,10 @@ def heartbeat(db, token, owner, snapshot, stamp=None):
 def admission(coordinator, job, stage, provider, expected_state=None):
     limits = validate(getattr(coordinator, 'config', {}))
     if limits is None:
-        yield
-        return
+        if stage == 'review':
+            yield
+            return
+        limits = {'stages': {'coding': 1, 'qa': 1}, 'providers': {provider: 1}}
     store = coordinator.store
     if getattr(coordinator, '_capacity_recovery', None) == stage:
         expected_state = 'blocked'
@@ -85,7 +87,7 @@ def admission(coordinator, job, stage, provider, expected_state=None):
         if (current['repo'] not in coordinator.config['repos']
                 or coordinator.config['repos'][current['repo']].get('enabled', True) is not True):
             raise StaleClaim()
-        if current['board_id'] and coordinator.config.get('board'):
+        if coordinator.config.get('capacity') and current['board_id'] and coordinator.config.get('board'):
             settings = coordinator.config['board']
             expected = {'coding': 'Coding', 'qa': 'QA', 'review': 'Review', 'validated': 'Review',
                         'merge_updating': 'Human review', 'merge_pending': 'Human review',
@@ -159,7 +161,9 @@ def status(store, job, config=None):
         active = store.db.execute("""SELECT e.job, json_extract(e.data,'$.provider') AS provider
             FROM jobs j JOIN evidence e ON e.id=(
               SELECT MAX(id) FROM evidence WHERE job=j.id AND kind='review_verdict_attempt')
-            WHERE j.state='review' AND json_extract(e.data,'$.status')='claimed'""")
+            WHERE (j.state='review' OR (j.state='blocked' AND EXISTS (
+              SELECT 1 FROM invocations i WHERE i.job=j.id AND i.status='running')))
+              AND json_extract(e.data,'$.status')='claimed'""")
         occupied.extend({'job': r['job'], 'stage': 'review', 'provider': r['provider']}
                         for r in active if not any(a['job']==r['job'] for a in occupied))
     return {'occupied': occupied, 'wait': None if wait is None else

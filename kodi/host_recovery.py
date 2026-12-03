@@ -128,7 +128,8 @@ def apply(c, job_id, stage, digest):
         if claim and claim.get('digest') == digest:
             return {'job': job_id, 'state': job['state'], 'claimed': True,
                     'inspection_required': (latest(c, job, 'recovery_result') or {}).get('digest') != digest}
-        active = c.store.db.execute("SELECT 1 FROM jobs WHERE state IN ('coding','qa','publishing','merge_pending','merge_updating') LIMIT 1").fetchone()
+        active = c.store.db.execute("SELECT 1 FROM jobs WHERE state IN ('publishing','merge_pending','merge_updating') "
+                                    "OR (?!='review' AND state IN ('coding','qa')) LIMIT 1", (stage,)).fetchone()
         if active:
             raise RuntimeError('Another delivery owns the serialized slot; inspect before retry')
         plan = preview(c, job_id, stage)
