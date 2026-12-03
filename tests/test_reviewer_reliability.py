@@ -95,7 +95,7 @@ class AttemptTests(unittest.TestCase):
         from kodi.failures import ReviewModelUnavailable
         from unittest.mock import patch
         c = Coordinator.__new__(Coordinator)
-        c.store, c.config = self.store, {'antigravity_model': 'gemini-3.8-flash-low'}
+        c.store, c.config = self.store, {'antigravity_model': 'gemini-3.8-flash-low', 'review_context_max_chars': 6}
         calls = []
         def worker(config, *args, **kwargs):
             calls.append(config['antigravity_model'])
@@ -109,10 +109,14 @@ class AttemptTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             execute(self.store, self.job, 'sha', 'antigravity', 'gemini-3.8-flash-low', legacy_failure)
         with patch('kodi.coordinator.run_worker', side_effect=worker):
-            for _ in range(2):
-                verdict = c.review_provider({'id': self.job}, Path(self.directory.name),
+            verdict = c.review_provider({'id': self.job}, Path(self.directory.name),
                                             'sha', 'Source', 'antigravity')
-                self.assertEqual(verdict['model'], 'gemini-4-neon-high')
+            self.assertEqual(verdict['model'], 'gemini-4-neon-high')
+        c.config = {}
+        with self.assertRaises(RuntimeError):
+            execute(self.store, self.job, 'other', 'antigravity', 'gemini-4-argon-high', legacy_failure)
+        with patch('kodi.coordinator.run_worker', side_effect=worker):
+            c.review_provider({'id': self.job}, Path(self.directory.name), 'other', 'Source', 'antigravity')
         self.assertEqual(calls, ['gemini-3.8-flash-low', 'gemini-4-neon-high', 'gemini-4-neon-high'])
 
     def test_timings_are_distinct_and_counted_once(self):

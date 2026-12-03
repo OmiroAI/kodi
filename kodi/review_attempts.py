@@ -15,13 +15,8 @@ def execute(store, job, sha, provider, model, operation):
             finished = {r['token'] for r in records if r['status'] != 'claimed'}
             if any(r['token'] not in finished for r in claims):
                 raise RuntimeError('Interrupted review requires reconciliation')
-            unavailable = {r['token'] for r in records if r['status'] == 'model_unavailable'}
-            # Older coordinators recorded preflight errors as generic failures.
-            # Once the CLI confirms retirement, these carry no verdict to clarify.
-            retired = {r['model'] for r in records if r['status'] == 'model_unavailable'}
-            unavailable.update(r['token'] for r in records
-                               if r['status'] == 'failed' and r['model'] in retired)
-            same = [r for r in claims if r['provider'] == provider and r['token'] not in unavailable]
+            verdict_tokens = {r['token'] for r in records if r['status'] in ('invalid', 'complete')}
+            same = [r for r in claims if r['provider'] == provider and r['token'] in verdict_tokens]
             invalid = [r for r in records if r['status'] == 'invalid' and r['provider'] == provider]
             if len(invalid) >= 2:
                 raise RuntimeError('Verdict clarification budget exhausted')
