@@ -51,6 +51,17 @@ class AntigravityTests(unittest.TestCase):
                 self.invoke({'status':status,'structured_output':VERDICT,'usage':{'input_tokens':9}})
             self.assertEqual(self.records,[{'input_tokens':9}])
 
+    def test_retired_model_requires_a_preflight_error_for_the_requested_model(self):
+        from kodi.failures import ReviewModelUnavailable
+        envelope = dict(status='ERROR', num_turns=0,
+                        error='invalid model selection (--model "gemini-4-argon-high" --effort "")')
+        with self.assertRaises(ReviewModelUnavailable):
+            self.invoke(envelope, returncode=1)
+        for change in (dict(num_turns=1), dict(denied_actions=['read']), dict(error='unavailable')):
+            with self.assertRaises(RuntimeError) as caught:
+                self.invoke(dict(envelope, **change), returncode=1)
+            self.assertNotIsInstance(caught.exception, ReviewModelUnavailable)
+
     def test_denied_tools_cannot_pass_success_payload(self):
         with self.assertRaises(RuntimeError):
             self.invoke({'status':'SUCCESS','structured_output':VERDICT,

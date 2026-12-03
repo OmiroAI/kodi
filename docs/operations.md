@@ -790,3 +790,11 @@ the configured cadence and collect again: exactly one batch should retain its
 source identity. Repeat collection and restart the store; no duplicate task should
 appear. Authorize that batch through the usual Ready workflow, and verify that
 promotion still requires exact source/test excerpts and all independent gates.
+
+### Retired Gemini reviewer models
+
+The default Antigravity reviewer is Gemini 4 Neon (High). If the CLI explicitly
+rejects a pinned model before starting a review, Kodi tries Neon, Carbon and
+Hydrogen at High effort in order, skipping models already rejected for that
+candidate. Each attempt records the model used. Exhausting the list reports
+a configuration failure. Operator-benchmarked routes keep their exact model.
