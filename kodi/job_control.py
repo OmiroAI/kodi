@@ -29,7 +29,7 @@ def inspect(store, job):
         'SELECT id FROM evidence WHERE job=? ORDER BY id', (job,))]
     plan['requests'] = [dict(r) for r in store.db.execute(
         "SELECT id,job,sha,kind,data FROM evidence WHERE job=? AND kind='review_verdict_attempt' "
-        "UNION ALL SELECT id,job,sha,kind,data FROM evidence WHERE id=(SELECT MAX(id) FROM evidence WHERE job=0 AND kind='review_request') ORDER BY id", (job,))]
+        "UNION ALL SELECT id,job,sha,kind,data FROM evidence WHERE id=(SELECT MAX(id) FROM evidence WHERE job=0 AND kind='review_request' AND json_extract(data,'$.job')=?) ORDER BY id", (job,job))]
     plan['budgets'] = [dict(r) for r in store.db.execute(
         'SELECT action,candidate,attempts FROM recovery_attempts WHERE job=? ORDER BY action,candidate', (job,))]
     plan['executor'] = latest(store, job, 'executor_identity')
