@@ -875,12 +875,20 @@ class Coordinator:
         github.independent_status(repo['github_repo'],sha,pr)
         self.store.update(job_id,state='ci_pending',pr_url=pr,error=None); self.progress(job)
 
+    agents_warning = 'Warning: This PR changes AGENTS.md. Review the repository instructions before approving.'
+
     def pr_body(self, job):
         sha=job['commit_sha']
         author=json.loads(self.store.db.execute("SELECT data FROM evidence WHERE job=? AND sha=? AND kind='author' ORDER BY id DESC LIMIT 1",(job['id'],sha)).fetchone()['data'])
         body=author.get('summary',job['title'])+'\n\nTask: '+job['external_id']+'\n\nTest it yourself:\n'
         body+='\n'.join(str(i)+'. '+str(step) for i,step in enumerate(author['test_steps'],1))
         body+='\n\nIndependent offline QA: passed on the independent QA host.\nDifferent-model review: passed.\nVerified commit: `'+sha+'`\n\nHuman merge approval required. No production deployment performed.'
+        checkout = Path(self.config['state_dir']) / 'jobs' / str(job['id']) / 'checkout'
+        changed = git(checkout, 'diff', '--no-renames', '--name-only', '-z', 'main...'+sha,
+                      '--', ':(glob,icase)**/AGENTS.md')
+        self.store.evidence(job['id'], sha, 'agents_instructions', {'changed': bool(changed)})
+        if changed:
+            body = self.agents_warning + '\n\n' + body
         return body
 
     def fetch_verified_base(self, checkout, repo):
@@ -1207,6 +1215,11 @@ class Coordinator:
 
     def ready_text(self,job):
         text='Kodi has a PR ready for you: '+job['title']+'\n'+job['pr_url']
+        warning = self.store.db.execute(
+            "SELECT data FROM evidence WHERE job=? AND sha=? AND kind='agents_instructions' ORDER BY id DESC LIMIT 1",
+            (job['id'], job['commit_sha'])).fetchone()
+        if warning and json.loads(warning[0])['changed']:
+            text += '\n' + self.agents_warning
         if self.config.get('telegram',{}).get('enabled') is True:
             row=self.store.db.execute("SELECT data FROM evidence WHERE job=? AND sha=? AND kind='author' ORDER BY id DESC LIMIT 1",(job['id'],job['commit_sha'])).fetchone()
             author=json.loads(row[0]) if row else {}
