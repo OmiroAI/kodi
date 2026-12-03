@@ -164,3 +164,7 @@ granting approval and remove the entry after acceptance. A changed head or
 base requires fresh design review. Secret-shaped files and symlinks remain
 blocked. The submission still requires independent QA, model review, CI and
 human merge approval.
+
+Changes to repository instructions (including nested `AGENTS.md` files) go
+through ordinary PR review. Kodi flags the change in the published PR description
+and the Telegram review request. Other protections on the same path still apply.
