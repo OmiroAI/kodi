@@ -7,9 +7,12 @@ import hashlib
 import json
 import re
 
+# Ordered, tool-capable replacements supported by the Antigravity CLI.
+GEMINI_REVIEW_MODELS = ('gemini-4-neon-high', 'gemini-4-carbon-high', 'gemini-4-hydrogen-high')
+
 MODELS = {
+    **{('antigravity', model): ('google', True) for model in GEMINI_REVIEW_MODELS},
     ('gemini', 'provider default'): ('google', True),
-    ('antigravity', 'gemini-4-neon-high'): ('google', True),
     ('antigravity', 'gemini-4-argon-high'): ('google', True),
     ('antigravity', 'gemini-3-flash'): ('google', True),
     ('antigravity', 'gemini-3.8-flash-low'): ('google', True),

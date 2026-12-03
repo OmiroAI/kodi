@@ -571,11 +571,34 @@ class Coordinator:
             raise
 
     def review_provider(self, job, checkout, sha, prompt, provider):
+        from .failures import ReviewModelUnavailable
+        if provider != 'antigravity' or self.config.get('selected_review_route'):
+            return self._pinned_review(job, checkout, sha, prompt, provider)
+        original = self.config
+        models = review_routing.GEMINI_REVIEW_MODELS
+        primary = original.get('antigravity_model', models[0])
+        unavailable = {json.loads(row[0])['model'] for row in self.store.db.execute(
+            "SELECT data FROM evidence WHERE job=? AND sha=? AND kind='review_verdict_attempt' "
+            "AND json_extract(data,'$.status')='model_unavailable'", (job['id'], sha))}
+        try:
+            for model in dict.fromkeys((primary, *models)):
+                if model in unavailable:
+                    continue
+                self.config = dict(original, antigravity_model=model)
+                try:
+                    return self._pinned_review(job, checkout, sha, prompt, provider)
+                except ReviewModelUnavailable:
+                    continue
+            raise ReviewModelUnavailable()
+        finally:
+            self.config = original
+
+    def _pinned_review(self, job, checkout, sha, prompt, provider):
         try:
             from .reviewer_admission import request
             from .review_attempts import execute
             model = self.config.get('qwen_model' if provider == 'qwen' else 'antigravity_model',
-                                    'provider default' if provider == 'gemini' else 'gemini-4-argon-high')
+                                    'provider default' if provider == 'gemini' else review_routing.GEMINI_REVIEW_MODELS[0])
             review_routing.validate_route({'provider': provider, 'model': model}, 'openai', [])
             def invoke(ledger, clarification):
                 extra = ('\n\nClarify the malformed or contradictory verdict using the same source. '
@@ -643,7 +666,7 @@ class Coordinator:
             value=json.loads(content)
             model=self.config['qwen_model']
         else:
-            model=self.config.get('antigravity_model','gemini-4-argon-high') if provider=='antigravity' else 'provider default'
+            model=self.config.get('antigravity_model',review_routing.GEMINI_REVIEW_MODELS[0]) if provider=='antigravity' else 'provider default'
             value,usage,seconds=run_worker(self.config,checkout,checkout.parent,prompt,'review',provider,
                     on_usage_event=lambda u,s,m:self.store.usage(job['id'],provider,model,u,s,**m))
         try:

@@ -797,3 +797,11 @@ tool-enabled review. Set `review_context_max_chars` high enough for the complete
 patch plus the review contract and QA context. Both limits reject overflow.
 Compact review displays dependency gitlinks as pinned commit changes alongside
 the manifest diff. The superproject does not include the dependency's source.
+
+### Retired Gemini reviewer models
+
+The default Antigravity reviewer is Gemini 4 Neon (High). If the CLI explicitly
+rejects a pinned model before starting a review, Kodi tries Neon, Carbon and
+Hydrogen at High effort in order, skipping models already rejected for that
+candidate. Each attempt records the model used. Exhausting the list reports
+a configuration failure. Operator-benchmarked routes keep their exact model.
