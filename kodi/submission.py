@@ -183,6 +183,17 @@ def _submit(c, repo_key, workspace, pr_url, title, requirements, author, deliver
                 (directory / 'qa.json').write_text(json.dumps(evidence, indent=2))
                 if not evidence.get('passed'):
                     raise RuntimeError('Independent QA failed; inspect the preserved QA evidence')
+                current = c.store.get(job_id)
+                board = c.config.get('board')
+                if current['board_id'] and board:
+                    task = next((t for t in c.board.tasks(board) if t['id'] == current['board_id']), None)
+                    if not task or task.get('description', '').split('\n\n---\nKodi status:')[0] != current['requirements']:
+                        raise RuntimeError('Tracked submission requirements changed during QA')
+                    step = task.get('workflow_step_id')
+                    if step == board['steps']['QA']:
+                        c.board.move(board, current['board_id'], 'Review')
+                    elif step != board['steps']['Review']:
+                        raise RuntimeError('Tracked submission moved during QA')
                 c.store.update(job_id, state='review')
                 review = c.review(c.store.get(job_id), checkout, sha, author)
                 (directory / 'review.json').write_text(json.dumps(review, indent=2))
