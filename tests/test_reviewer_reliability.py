@@ -90,6 +90,78 @@ class AttemptTests(unittest.TestCase):
         self.assertTrue(verdict['resolution_blockers'])
         self.assertEqual(len(self.store.findings(self.job)), 1)
 
+    def test_retired_gemini_retries_with_new_model_and_remembers_choice(self):
+        from kodi.coordinator import Coordinator
+        from kodi.failures import ReviewModelUnavailable
+        from unittest.mock import patch
+        c = Coordinator.__new__(Coordinator)
+        c.store, c.config = self.store, {'antigravity_model': 'gemini-3.8-flash-low', 'review_context_max_chars': 6}
+        calls = []
+        def worker(config, *args, **kwargs):
+            calls.append(config['antigravity_model'])
+            if calls[-1] == 'gemini-3.8-flash-low':
+                raise ReviewModelUnavailable()
+            return dict(approved=True, criteria_met=True, simple=True,
+                        blocking_findings=[], summary='Reviewed'), {}, 1
+        from kodi.review_attempts import execute
+        def legacy_failure(*args):
+            raise RuntimeError('Unclassified worker failure')
+        with self.assertRaises(RuntimeError):
+            execute(self.store, self.job, 'sha', 'antigravity', 'gemini-3.8-flash-low', legacy_failure)
+        with patch('kodi.coordinator.run_worker', side_effect=worker):
+            verdict = c.review_provider({'id': self.job}, Path(self.directory.name),
+                                            'sha', 'Source', 'antigravity')
+            self.assertEqual(verdict['model'], 'gemini-4-neon-high')
+        c.config = {}
+        with self.assertRaises(RuntimeError):
+            execute(self.store, self.job, 'other', 'antigravity', 'gemini-4-argon-high', legacy_failure)
+        with patch('kodi.coordinator.run_worker', side_effect=worker):
+            c.review_provider({'id': self.job}, Path(self.directory.name), 'other', 'Source', 'antigravity')
+        self.assertEqual(calls, ['gemini-3.8-flash-low', 'gemini-4-neon-high', 'gemini-4-neon-high'])
+
+    def test_retired_models_stay_skipped_after_fallback_transport_failure(self):
+        from kodi.coordinator import Coordinator
+        from kodi.failures import DeliveryFailure, ReviewModelUnavailable
+        from unittest.mock import patch
+        c = Coordinator.__new__(Coordinator)
+        c.store, c.config = self.store, {'antigravity_model': 'gemini-3.8-flash-low'}
+        verdict = dict(approved=True, criteria_met=True, simple=True,
+                       blocking_findings=[], summary='Reviewed')
+        with patch('kodi.coordinator.run_worker', side_effect=[
+                ReviewModelUnavailable(), DeliveryFailure('provider_outage'), (verdict, {}, 1)]) as worker:
+            args = ({'id': self.job}, Path(self.directory.name), 'sha', 'Source', 'antigravity')
+            with self.assertRaises(DeliveryFailure):
+                c.review_provider(*args)
+            self.assertTrue(c.review_provider(*args)['approved'])
+        self.assertEqual([call.args[0]['antigravity_model'] for call in worker.call_args_list],
+                         ['gemini-3.8-flash-low', 'gemini-4-neon-high', 'gemini-4-neon-high'])
+
+    def test_model_exhaustion_and_operator_pinned_route(self):
+        import json
+        from kodi.coordinator import Coordinator
+        from kodi.failures import ReviewModelUnavailable, classify
+        from unittest.mock import patch
+        c = Coordinator.__new__(Coordinator)
+        c.store, c.config = self.store, {}
+        with patch('kodi.coordinator.run_worker', side_effect=ReviewModelUnavailable()) as worker:
+            with self.assertRaises(ReviewModelUnavailable) as exhausted:
+                c.review_provider({'id': self.job}, Path(self.directory.name), 'sha', 'source', 'antigravity')
+            self.assertEqual([call.args[0]['antigravity_model'] for call in worker.call_args_list],
+                             ['gemini-4-neon-high', 'gemini-4-carbon-high', 'gemini-4-hydrogen-high'])
+            outcome = classify(exhausted.exception)
+            self.assertEqual((outcome['category'], outcome['reason'], outcome['retry_eligible']),
+                             ('configuration', 'review_model_unavailable', False))
+            worker.reset_mock()
+            c.config = {'antigravity_model': 'gemini-4-argon-high',
+                        'selected_review_route': {'classification': 'docs', 'primary': {'provider': 'antigravity'}}}
+            with self.assertRaises(ReviewModelUnavailable):
+                c.review_provider({'id': self.job}, Path(self.directory.name), 'pinned', 'source', 'antigravity')
+            worker.assert_called_once()
+            self.assertEqual(worker.call_args.args[0]['antigravity_model'], 'gemini-4-argon-high')
+            metric = json.loads(self.store.db.execute(
+                "SELECT data FROM evidence WHERE sha='pinned' AND kind='review_routing_metrics'").fetchone()[0])
+            self.assertEqual((metric['outcome'], metric['fallback']), ('failed', False))
+
     def test_timings_are_distinct_and_counted_once(self):
         from kodi.usage import usage_report
         with request(self.store, self.job, 'sha', 'qwen') as admission:

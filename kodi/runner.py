@@ -9,7 +9,8 @@ import time
 from pathlib import Path
 
 
-from .failures import DeliveryFailure, provider_failure
+from .failures import DeliveryFailure, ReviewModelUnavailable, provider_failure
+from .review_routing import GEMINI_REVIEW_MODELS
 
 
 class QuotaExhausted(DeliveryFailure):
@@ -196,7 +197,7 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
     elif provider=='gemini':
         command = ['gemini','--approval-mode','yolo','--output-format','json','-p',prompt]
     elif provider=='antigravity':
-        model=config.get('antigravity_model','gemini-4-argon-high')
+        model=config.get('antigravity_model',GEMINI_REVIEW_MODELS[0])
         if role!='review' or not isinstance(model,str) or not model.startswith('gemini-'):
             raise ValueError('Antigravity reviewer requires a pinned Gemini model')
         command=['agy','--input-format','stream-json','--output-format','stream-json',
@@ -277,6 +278,10 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
         if on_usage: on_usage(usage or {'usage_unknown':True},time.monotonic()-started)
         if result.returncode or envelope.get('status')!='SUCCESS' or envelope.get('denied_actions'):
             from .recovery import TransientError, transient
+            if (envelope.get('status') == 'ERROR' and envelope.get('num_turns') == 0
+                    and not envelope.get('denied_actions') and not envelope.get('structured_output')
+                    and str(envelope.get('error', '')).startswith(f'invalid model selection (--model "{model}"')):
+                raise ReviewModelUnavailable()
             if not envelope.get('denied_actions') and quota_exhausted(result.stderr):
                 raise QuotaExhausted('Primary reviewer quota exhausted')
             if not envelope.get('denied_actions') and transient(result.stderr+'\n'+result.stdout):
