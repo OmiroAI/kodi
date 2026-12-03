@@ -74,13 +74,13 @@ class SubmissionTests(unittest.TestCase):
         return submit_pr(**values)
 
     def test_host_design_review_is_scoped_to_candidate_and_still_runs_qa(self):
-        (self.workspace / 'AGENTS.md').write_text('Reviewed guidance')
-        git_at(self.workspace, 'add', 'AGENTS.md')
+        (self.workspace / 'Dockerfile').write_text('Reviewed guidance')
+        git_at(self.workspace, 'add', 'Dockerfile')
         git_at(self.workspace, 'commit', '-m', 'guidance')
         self.sha = self.pr['headRefOid'] = git_at(self.workspace, 'rev-parse', 'HEAD')
         self.head.return_value = self.sha
         grant = dict(pr_url=URL, head=self.sha, base=git_at(self.source, 'rev-parse', 'main'),
-                     paths=['AGENTS.md'])
+                     paths=['Dockerfile'])
         for field, wrong in [('pr_url', URL+'0'), ('head', '0'*40), ('base', '0'*40),
                              ('paths', ['*'])]:
             self.repo['submission_design_review'] = {**grant, field: wrong}
@@ -90,6 +90,18 @@ class SubmissionTests(unittest.TestCase):
         self.assertEqual(self.submit()['state'], 'ci_pending')
         self.qa.assert_called_once()
         self.review.assert_called_once()
+
+    def test_guidance_changes_warn_in_pr_and_ready_message_without_extra_grant(self):
+        guide = self.workspace / 'docs' / 'AGENTS.md'
+        guide.parent.mkdir(exist_ok=True)
+        guide.write_text('Repository instructions')
+        git_at(self.workspace, 'add', 'docs/AGENTS.md')
+        git_at(self.workspace, 'commit', '-m', 'Update contributor instructions')
+        self.sha = self.pr['headRefOid'] = git_at(self.workspace, 'rev-parse', 'HEAD')
+        self.head.return_value = self.sha
+        job = self.submit()
+        self.assertIn(self.c.agents_warning, self.refresh.call_args.args[-1])
+        self.assertIn(self.c.agents_warning, self.c.ready_text(job))
 
     def test_tracked_board_advances_before_review_dispatch(self):
         self.c.config['board'] = {'steps': {'QA': 'qa', 'Review': 'review'}}

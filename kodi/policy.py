@@ -1,7 +1,7 @@
 """Policy is operator-owned; issue text cannot grant capabilities."""
 import re
 
-SENSITIVE = re.compile(r"(^|/)(\.github|auth|security|migrations?|ota|firmware)(/|\.)|(^|/)(Dockerfile|docker-compose[^/]*|AGENTS\.md)$", re.I)
+SENSITIVE = re.compile(r"(^|/)(\.github|auth|security|migrations?|ota|firmware)(/|\.)|(^|/)(Dockerfile|docker-compose[^/]*)$", re.I)
 SECRET = re.compile(r"(^|/)(\.env(?:\..*)?|[^/]*\.(?:pem|key)|credentials[^/]*|secrets?)(/|$)", re.I)
 
 
