@@ -91,6 +91,24 @@ class SubmissionTests(unittest.TestCase):
         self.qa.assert_called_once()
         self.review.assert_called_once()
 
+    def test_tracked_board_advances_before_review_dispatch(self):
+        self.c.config['board'] = {'steps': {'QA': 'qa', 'Review': 'review'}}
+        task = {'id': 'tracked', 'workflow_step_id': 'qa', 'description': 'Fix the reported failure'}
+        self.c.board = Mock()
+        self.c.board.tasks.return_value = [task]
+        self.c.board.move.side_effect = lambda board, task_id, name: task.update(workflow_step_id=board['steps'][name])
+        def attach_tracking(*args):
+            job = self.c.store.db.execute('SELECT id FROM jobs WHERE pr_url=?', (URL,)).fetchone()
+            self.c.store.update(job[0], board_id='tracked')
+            return {'passed': True}
+        self.qa.side_effect = attach_tracking
+        def review(*args):
+            self.assertEqual(task['workflow_step_id'], 'review')
+            return self.record_review(*args)
+        self.review.side_effect = review
+        with patch.object(self.c, 'progress'):
+            self.assertEqual(self.submit()['state'], 'ci_pending')
+
     def test_existing_pr_enters_exact_commit_gate_without_replacing_pr_or_workspace(self):
         job = self.submit()
         self.assertEqual(job['state'], 'ci_pending')
