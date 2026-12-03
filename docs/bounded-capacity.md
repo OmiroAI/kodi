@@ -20,7 +20,7 @@ to different repositories. Delivery updates and merges retain the existing
 exclusive lock, remote identity checks, current-base validation and acceptance
 gates. Workers gain no delivery permissions.
 
-A SQLite transaction reserves the stage and provider together. Waiting for a
+Coding and QA reserve stage and provider capacity together. Reviews on different jobs can run concurrently even when a legacy review limit is configured. Each job retains exclusive ownership of its own review claim. Waiting for a
 provider reserves neither. Claims retain job, attempt, candidate, invocation
 owner, monotonically increasing per-job generation, heartbeat and lease.
 Heartbeats renew every ten seconds with a sixty-second lease. Expiry fences
@@ -48,7 +48,7 @@ observation of withdrawn authority refuses admission rather than granting recove
    under separate durable invocations. No live provider or service is needed.
 2. With a temporary state database and the policy above, hold one fake QA worker
    and one fake Qwen reviewer. Attempt a second of each and a Codex worker;
-   confirm QA/Qwen bounds and independent coding progress. Inspect `list` and
+   confirm the second QA job waits, both reviewers run, and coding progresses. Inspect `list` and
    board progress for the specific wait reason, occupancy and configured limits.
 3. Restart the disposable coordinator while claims remain occupied. Advance an
    expired claim's clock in the fixture, and confirm no replacement is launched

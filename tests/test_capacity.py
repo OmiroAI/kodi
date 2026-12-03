@@ -21,15 +21,22 @@ class CapacityTests(unittest.TestCase):
         self.store.update(row['id'], state=stage)
         return row['id']
 
-    def test_atomic_provider_wait_does_not_reserve_stage(self):
-        first, second, other = [self.job(n, 'review') for n in ('a', 'b', 'c')]
-        self.assertTrue(acquire(self.store, first, 'review', 'qwen', self.limits, 'one'))
-        self.assertIsNone(acquire(self.store, second, 'review', 'qwen', self.limits, 'two'))
-        self.assertTrue(acquire(self.store, other, 'review', 'gemini', self.limits, 'three'))
-        restarted = Store(self.path)
-        self.addCleanup(restarted.db.close)
-        self.assertIn('provider', status(restarted, second)['wait']['reason'])
-        self.assertEqual(len(status(restarted, second)['occupied']), 2)
+    def test_coding_provider_wait_does_not_reserve_stage(self):
+        self.limits['providers']['codex'] = 1
+        first, second, other = [self.job(name, 'coding') for name in ('a', 'b', 'c')]
+        self.assertTrue(acquire(self.store, first, 'coding', 'codex', self.limits, 'one'))
+        self.assertIsNone(acquire(self.store, second, 'coding', 'codex', self.limits, 'two'))
+        self.assertTrue(acquire(self.store, other, 'coding', 'gemini', self.limits, 'three'))
+        self.assertIn('provider', status(self.store, second)['wait']['reason'])
+
+    def test_independent_reviews_share_provider_without_a_slot_ceiling(self):
+        self.limits['stages']['review'] = 1
+        jobs = [self.job(name, 'review') for name in ('a', 'b', 'c')]
+        for job in jobs:
+            self.assertTrue(acquire(self.store, job, 'review', 'qwen', self.limits, str(job)))
+        with self.assertRaisesRegex(RuntimeError, 'requires reconciliation'):
+            acquire(self.store, jobs[0], 'review', 'qwen', self.limits, 'duplicate')
+        self.assertEqual(len(status(self.store, jobs[0])['occupied']), len(jobs))
 
     def test_simultaneous_qa_admission_and_expired_lease(self):
         jobs = [self.job(n, 'qa') for n in ('a', 'b')]
