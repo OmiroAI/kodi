@@ -53,6 +53,14 @@ class ReviewAssetTests(unittest.TestCase):
             review_material(self.checkout, self.base, sha, mode='compact')
 
 
+    def test_compact_binary_to_gitlink_requires_separate_review(self):
+        (self.checkout/'image.raw').unlink()
+        (self.checkout/'image.raw').mkdir()
+        self.git('update-index','--add','--cacheinfo','160000,'+self.base+',image.raw')
+        self.git('commit','-m','Replace asset with a dependency')
+        with self.assertRaisesRegex(RuntimeError,'binary-to-submodule'):
+            review_material(self.checkout,self.base,self.git('rev-parse','HEAD'),mode='compact')
+
     def test_raw_without_nul_and_source_complete(self):
         sha=self.candidate(b'\xff\xfe\xfd\n')
         raw=subprocess.check_output(['git','diff',self.base,sha],cwd=self.checkout)
