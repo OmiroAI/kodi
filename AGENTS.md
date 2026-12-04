@@ -10,7 +10,7 @@ exact-commit independent QA, different-model review and required GitHub checks.
 It must serialize updates/merges, revalidate newer bases and never bypass
 protection, self-approve, or deploy to production.
 
-Keep the coordinator deterministic. Use existing Kandev capabilities for UI.
+Keep the coordinator deterministic. Extend the existing native dashboard for operator UI. Preserve the Kandev adapter for configured installations.
 Do not add another agent framework, web dashboard, Kubernetes or microservices.
 Every ready PR needs exact-commit independent QA, a different-model review,
 manual testing instructions, passing GitHub checks and human merge approval.
