@@ -465,6 +465,13 @@ class Store:
                     'reviewer_family': review.get('reviewer_family'), 'finding': finding})
         return findings
 
+    def previous_review(self, job):
+        row = self.db.execute("""SELECT sha,data FROM evidence WHERE job=? AND kind='review'
+            AND json_extract(data,'$.requirements_identity')=?
+            AND json_extract(data,'$.provider') IS NOT NULL ORDER BY id DESC LIMIT 1""",
+            (job,self.requirements_identity(job))).fetchone()
+        return (row['sha'],json.loads(row['data'])) if row else (None, {})
+
     def review_context(self, job, sha):
         # Supply findings, never a previous approval/summary to copy.
         facts = []

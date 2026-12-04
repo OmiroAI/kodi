@@ -3,7 +3,7 @@ import re
 import json
 
 DOCUMENTATION_RULE = """When a change affects documented behavior, architecture, or component ownership,
-update the relevant guide in docs/ in the same PR. Keep the architecture map
+update the relevant guide in docs/ in the same PR. Keep docs/architecture-map.md
 concise: link each affected workflow to its owning code, focused tests, and
 authoritative design doc. Label superseded designs and update stale links.
 Reuse existing guides. Internal changes that leave the docs accurate need no

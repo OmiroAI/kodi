@@ -52,6 +52,7 @@ class ReviewerFallbackTests(unittest.TestCase):
         coordinator.store = Mock()
         coordinator.store.delivery_contract.return_value = None
         coordinator.store.qa_summary.return_value = dict(outcome='missing')
+        coordinator.store.previous_review.return_value = (None, {})
         coordinator.store.review_context.return_value = {"findings": []}
         coordinator.store.finding_blockers.return_value = []
         return coordinator

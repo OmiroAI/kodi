@@ -23,6 +23,10 @@ class WorkspaceTests(unittest.TestCase):
             config = {'repos': {'test': {'source': str(source), 'github_repo': 'Org/repo'}}}
             root = base/'workspace'
             sync(config, root)
+            from kodi.delivery import DOCUMENTATION_RULE
+            instructions=(root/'AGENTS.md').read_text()
+            self.assertIn(DOCUMENTATION_RULE,instructions)
+            self.assertIn('including code-only PRs',instructions)
             target = root/'repos/repo'
             git(target, 'switch', '-c', 'work')
             (target/'README.md').write_text('Uncommitted\n')

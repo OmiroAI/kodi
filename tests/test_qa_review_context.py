@@ -22,6 +22,33 @@ class QAContextTests(unittest.TestCase):
         self.store.evidence(self.job['id'], 'candidate', 'qa',
                             dict(sha='candidate', passed=True, **values))
 
+    def test_documentation_rule_applies_to_authors_and_candidate_repairs(self):
+        from kodi.delivery import DOCUMENTATION_RULE
+        from kodi.coordinator import AUTHOR_CONTRACT, author_prompt
+        from kodi.recovery import candidate_repair_prompt, rebase_prompt
+        for prompt in (AUTHOR_CONTRACT, author_prompt(None,self.job),candidate_repair_prompt(None,self.job,'')):
+            self.assertIn(DOCUMENTATION_RULE,prompt)
+        self.assertNotIn(DOCUMENTATION_RULE,rebase_prompt(None,self.job,['file']))
+
+    def test_followup_handoff_is_job_and_requirements_scoped(self):
+        old_sha='a'*40
+        new_sha='b'*40
+        self.store.evidence(self.job['id'],old_sha,'review',dict(provider='gemini',blocking_findings=[]))
+        other=self.store.enqueue('other','system','Other','Keep all requirements')
+        self.assertEqual(self.store.previous_review(other['id']), (None,{}))
+        c=Coordinator.__new__(Coordinator)
+        c.store=self.store
+        c.config={}
+        with patch('kodi.coordinator.git',return_value=old_sha), patch(
+                'kodi.coordinator.review_material',side_effect=[('incremental','',[]),('full','',[])]), patch.object(
+                c,'review_provider',return_value={}) as worker:
+            c.review(self.job,Path('/unused'),new_sha,{})
+        prompt=worker.call_args.args[3]
+        for expected in (old_sha,new_sha,'incremental','full','Independent QA'):
+            self.assertIn(expected,prompt)
+        self.store.update(self.job['id'],requirements='New scope')
+        self.assertEqual(self.store.previous_review(self.job['id']), (None,{}))
+
     def test_pass_and_unknown_metadata(self):
         self.record(suite='system', duration_seconds=1.5, test_count=12,
                     command='python3 -m unittest discover -s tests -v')
@@ -74,6 +101,8 @@ class QAContextTests(unittest.TestCase):
             "SELECT data FROM evidence WHERE kind='review_context' ORDER BY id DESC LIMIT 1").fetchone()['data'])
         self.assertEqual(measured['prompt_chars'], len(prompts[1]))
         self.assertIn(json.dumps(self.summary()), prompts[0])
+        for prompt in prompts:
+            self.assertIn('even for code-only',prompt)
         for text in ('Author could not run pytest', 'Keep all requirements', 'COMPLETE_DIFF',
                      'without waiting for downstream CI', 'challenge test adequacy'):
             self.assertIn(text, prompts[0])

@@ -470,10 +470,28 @@ class Coordinator:
         ledger=self.store.review_context(job['id'],sha) if 'id' in job.keys() else {'findings': []}
         qa_block='\n\nIndependent QA (validated stored evidence; private metadata withheld):\n'+json.dumps(self.store.qa_summary(job['id'] if 'id' in job.keys() else None,sha))
         provider=self.config.get('reviewer','antigravity')
+        previous, _ = self.store.previous_review(job['id']) if 'id' in job.keys() else (None, {})
+        handoff = ''
+        if previous and re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', previous):
+            handoff = (f'\n\nFollow-up review: previous candidate {previous}; current candidate {sha}. '
+                       'Use prior findings to focus inspection. Recheck current code and QA; return a fresh verdict.')
+            if previous != sha:
+                try:
+                    delta = ''
+                    if git(checkout,'merge-base',previous,sha) == previous:
+                        delta, _, _ = review_material(checkout,previous,sha,mode='compact',diff_max_chars=16000)
+                except (subprocess.CalledProcessError, RuntimeError):
+                    delta = ''
+                if delta and len(delta) <= 16000:
+                    handoff += '\nChanges since the previous review:\n' + delta
+                else:
+                    handoff += '\nUse the complete candidate diff and finding lineage below.'
         def assemble(target):
             mode=('compact' if target=='antigravity' else 'qwen' if target=='qwen' else 'changed') if provider_aware else 'changed'
             diff,context,assets=review_material(checkout,base,sha,mode=mode,max_chars=limit)
             prompt=REVIEW_CONTRACT+delivery_context(contract)+'\n\nRequirements:\n'+job['requirements']+'\n\nAuthor report:\n'+json.dumps(author)+'\n\nDiff:\n'+diff
+            if mode=='compact' and context:
+                prompt+=context
             prompt+=qa_block
             if ledger['findings']:
                 prompt+='\n\nFinding lineage and separately supplied independent QA facts:\n'+json.dumps(ledger)
@@ -485,6 +503,11 @@ class Coordinator:
                 prompt+='\n\nInspect every listed asset at both revisions using read-only Git blob/file tools (git show <revision>:<path> or git cat-file blob <git_blob>) and image tools where supported. Base: '+base+'; candidate: '+sha+'. Report concrete blocking findings if the format cannot be inspected; metadata alone is not review coverage.'
             if target=='antigravity':
                 prompt+='\n\nWorker policy: The checkout is read-only. Use the supplied diff and file-reading tools. Git and the local coordinator unittest suite may be run. Do not fetch release artifacts, install dependencies, edit files, or read authentication directories. Assess release pins from source and the operator build evidence; unavailable online verification alone is not a defect. Complete the structured verdict.'
+            if handoff:
+                # An optional follow-up patch must never displace the complete candidate.
+                short = handoff.split('\nChanges since')[0]
+                if len(prompt)+len(short)<=limit:
+                    prompt += handoff if len(prompt)+len(handoff)<=limit else short
             if 'id' in job.keys(): self.store.evidence(job['id'],sha,'review_context',dict(prompt_chars=len(prompt), qa_block_chars=len(qa_block), without_qa_block_chars=len(prompt)-len(qa_block), limit_chars=limit, within_budget=len(prompt)<=limit))
             if len(prompt)>limit:
                 raise RuntimeError(f'Review context exceeds budget ({len(prompt)} > {limit} characters); split the task or adjust the operator review_context_max_chars limit')
@@ -664,7 +687,12 @@ class Coordinator:
             model=self.config['qwen_model']
         else:
             model=self.config.get('antigravity_model',review_routing.GEMINI_REVIEW_MODELS[0]) if provider=='antigravity' else 'provider default'
-            value,usage,seconds=run_worker(self.config,checkout,checkout.parent,prompt,'review',provider,
+            config=dict(self.config,review_reference_in_prompt=True)
+            if provider=='antigravity':
+                _, prior=self.store.previous_review(job['id'])
+                if prior.get('provider')==provider and prior.get('model')==model and prior.get('session_pr')==dict(job).get('pr_url'):
+                    config['review_session']=prior.get('session_id')
+            value,usage,seconds=run_worker(config,checkout,checkout.parent,prompt,'review',provider,
                     on_usage_event=lambda u,s,m:self.store.usage(job['id'],provider,model,u,s,**m))
         try:
             if self.store.delivery_contract(job['id']) and (
@@ -679,6 +707,8 @@ class Coordinator:
                     'reviewer_family':'qwen' if provider=='qwen' else 'google'})
             raise
         review.update(provider=provider, model=model)
+        if provider=='antigravity' and usage.get('review_session'):
+            review.update(session_id=usage['review_session'],session_pr=dict(job).get('pr_url'))
         route = self.config.get('selected_review_route')
         if route:
             # Recheck trusted configuration before accepting an in-flight result.

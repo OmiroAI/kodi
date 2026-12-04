@@ -100,3 +100,17 @@ with the relevant documentation at the candidate revision, even for code-only
 PRs. State which guide or section you checked, or why the change has no
 documentation impact. Flag concrete stale or missing guidance with the code
 evidence. If needed documentation is unavailable, report the verification gap.
+
+## Review continuity
+
+Keep the repository's short workflow-to-code-and-tests index in
+`docs/architecture-map.md`. Kodi reads it from the candidate commit. The
+[Kodi architecture map](architecture-map.md) is an example.
+
+Follow-ups retain requirements-bound findings and exact-candidate QA. Kodi
+includes the previous candidate identity and a small intervening patch when
+available. The full PR diff remains authoritative. For Antigravity, a
+successful review records its conversation ID privately. Only a later review
+for the same job, PR, requirements, provider and model may explicitly reopen
+that session. Missing local history or a provider change uses a fresh session
+with the same handoff. Each candidate still needs its own validated verdict.

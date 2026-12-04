@@ -94,6 +94,7 @@ class RoutingTests(unittest.TestCase):
         coordinator.store.db.execute.return_value.fetchone.return_value = None
         coordinator.store.delivery_contract.return_value = None
         coordinator.store.qa_summary.return_value = {}
+        coordinator.store.previous_review.return_value = (None, {})
         coordinator.store.review_context.return_value = {'findings': []}
         return coordinator
 
@@ -154,6 +155,21 @@ class RoutingTests(unittest.TestCase):
         with patch('kodi.coordinator.run_worker', return_value=(verdict, {}, 0)):
             with self.assertRaises(RuntimeError):
                 coordinator._review_provider(dict(id=1), Path('/unused'), 'a'*40, 'full scope', 'antigravity')
+
+    def test_conversation_reuse_is_scoped_to_pr_provider_and_model(self):
+        config=configuration()
+        config['antigravity_model']='gemini-test'
+        c=self.coordinator(config)
+        c.store.finding_blockers.return_value=[]
+        verdict=dict(approved=True, criteria_met=True, simple=True, summary='ok', blocking_findings=[])
+        prior=dict(provider='antigravity', model='gemini-test', session_pr='test-pr', session_id='saved')
+        for change, expected in [({}, 'saved'), ({'session_pr':'other'}, None),
+                                 ({'model':'other'}, None), ({'provider':'qwen'}, None)]:
+            with self.subTest(change=change), patch('kodi.coordinator.run_worker',
+                    return_value=(verdict,{},0)) as worker:
+                c.store.previous_review.return_value=('a'*40,dict(prior,**change))
+                c._review_provider(dict(id=1,pr_url='test-pr'),Path('/unused'),'b'*40,'scope','antigravity')
+                self.assertEqual(worker.call_args.args[0].get('review_session'), expected)
 
     def test_failed_routed_invocation_records_bounded_failure(self):
         config = configuration()

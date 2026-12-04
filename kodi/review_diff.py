@@ -99,4 +99,7 @@ def review_material(checkout, base, sha, mode="changed", max_chars=1000000, diff
             context_chars+=len(section)
             if context_chars > max_chars:
                 raise RuntimeError("Review context exceeds budget; split the task")
+    if mode != 'qwen':
+        from .workspace import context_text
+        context.extend([context_text(checkout, sha), context_text(checkout, sha, architecture_map=True)])
     return ''.join(patches), ''.join(context), assets

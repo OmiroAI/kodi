@@ -141,10 +141,10 @@ Use tools/kodi-workspace feedback to refresh feedback; see README.md for details
     return manifest
 
 
-def context_text(checkout, revision=None):
+def context_text(checkout, revision=None, *, architecture_map=False):
     """Bounded repository reference, not an extension of worker capabilities."""
     root = Path(checkout).resolve()
-    path = root/CONTEXT
+    path = root/('docs/architecture-map.md' if architecture_map else CONTEXT)
     if revision is not None:
         # Accept an exact commit identity, never a mutable ref or revision expression.
         if not isinstance(revision, str) or not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', revision):
@@ -155,7 +155,7 @@ def context_text(checkout, revision=None):
             tree = revision
             # Inspect each immediate entry so an unsupported parent cannot be
             # mistaken for a missing context file during nested path lookup.
-            for name, modes in (('docs', {'040000'}), ('kodi-context.md', {'100644', '100755'})):
+            for name, modes in (('docs', {'040000'}), (path.name, {'100644', '100755'})):
                 entry = git(root, 'ls-tree', '-z', tree, '--', name)
                 if not entry:
                     return ''
