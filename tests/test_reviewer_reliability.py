@@ -137,13 +137,13 @@ class AttemptTests(unittest.TestCase):
         with patch('kodi.coordinator.run_worker', side_effect=worker):
             verdict = c.review_provider({'id': self.job}, Path(self.directory.name),
                                             'sha', 'Source', 'antigravity')
-            self.assertEqual(verdict['model'], 'gemini-4-neon-high')
+            self.assertEqual(verdict['model'], 'gemini-4-neon-medium')
         c.config = {}
         with self.assertRaises(RuntimeError):
             execute(self.store, self.job, 'other', 'antigravity', 'gemini-4-argon-high', legacy_failure)
         with patch('kodi.coordinator.run_worker', side_effect=worker):
             c.review_provider({'id': self.job}, Path(self.directory.name), 'other', 'Source', 'antigravity')
-        self.assertEqual(calls, ['gemini-3.8-flash-low', 'gemini-4-neon-high', 'gemini-4-neon-high'])
+        self.assertEqual(calls, ['gemini-3.8-flash-low', 'gemini-4-neon-medium', 'gemini-4-neon-medium'])
 
     def test_retired_models_stay_skipped_after_fallback_transport_failure(self):
         from kodi.coordinator import Coordinator
@@ -160,7 +160,7 @@ class AttemptTests(unittest.TestCase):
                 c.review_provider(*args)
             self.assertTrue(c.review_provider(*args)['approved'])
         self.assertEqual([call.args[0]['antigravity_model'] for call in worker.call_args_list],
-                         ['gemini-3.8-flash-low', 'gemini-4-neon-high', 'gemini-4-neon-high'])
+                         ['gemini-3.8-flash-low', 'gemini-4-neon-medium', 'gemini-4-neon-medium'])
 
     def test_model_exhaustion_and_operator_pinned_route(self):
         import json
@@ -173,7 +173,7 @@ class AttemptTests(unittest.TestCase):
             with self.assertRaises(ReviewModelUnavailable) as exhausted:
                 c.review_provider({'id': self.job}, Path(self.directory.name), 'sha', 'source', 'antigravity')
             self.assertEqual([call.args[0]['antigravity_model'] for call in worker.call_args_list],
-                             ['gemini-4-neon-high', 'gemini-4-carbon-high', 'gemini-4-hydrogen-high'])
+                             ['gemini-4-neon-medium', 'gemini-4-carbon-medium', 'gemini-4-hydrogen-medium'])
             outcome = classify(exhausted.exception)
             self.assertEqual((outcome['category'], outcome['reason'], outcome['retry_eligible']),
                              ('configuration', 'review_model_unavailable', False))
