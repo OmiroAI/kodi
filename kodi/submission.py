@@ -16,14 +16,14 @@ from .store import Store, StaleClaim
 from .source import clone_checkout
 
 
-def validate_pull(repository, pull, branch, sha):
+def validate_pull(repository, pull, branch, sha, *, allow_auto_merge=False):
     owner, name = repository.split('/')
     if (pull['state'] != 'OPEN' or pull['baseRefName'] != 'main'
             or pull['headRefName'] != branch or pull['headRefOid'] != sha
             or (pull.get('headRepository') or {}).get('name') != name
             or (pull.get('headRepositoryOwner') or {}).get('login', '').lower() != owner.lower()):
         raise RuntimeError('PR must be open, target main, and match the configured repository and workspace head')
-    if pull.get('autoMergeRequest'):
+    if pull.get('autoMergeRequest') and not allow_auto_merge:
         raise RuntimeError('Disable the existing auto-merge request before submitting the PR')
 
 

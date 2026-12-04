@@ -114,3 +114,14 @@ successful review records its conversation ID privately. Only a later review
 for the same job, PR, requirements, provider and model may explicitly reopen
 that session. Missing local history or a provider change uses a fresh session
 with the same handoff. Each candidate still needs its own validated verdict.
+
+## Review on GitHub
+
+For a registered GitHub repository, Kodi opens its coding job's draft PR after
+the candidate passes independent QA and before source review. Repairs update
+that draft. Workspace submissions use their existing PR. The host publisher
+posts the independent verdict as a GitHub comment review for the reviewed
+commit. A local rebase can instead receive a SHA-labelled conversation comment
+before the branch update. The comment reports affected source paths and finding
+categories. Detailed reviewer prose, private requirements and QA logs stay in
+Kodi. The bot's comment does not count as human approval.

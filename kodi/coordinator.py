@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 from .delivery import DOCUMENTATION_RULE, context as delivery_context, rejection, author_contract
-from . import github
+from . import github, pr_review
 from .board import Board
 from .env import read_env
 from .notify import send
@@ -727,6 +727,8 @@ class Coordinator:
         blockers=self.store.finding_blockers(job['id'],sha,review)
         if blockers:
             review={**review, 'approved':False, 'resolution_blockers':blockers}
+        if 'repo' in job.keys():
+            pr_review.comment(self,job,checkout,sha,review)
         return review
 
     def process(self, job):
@@ -858,6 +860,7 @@ class Coordinator:
                     if signal != 'test_diagnostic': raise DeliveryFailure(signal)
                     record_failure(self.store,job_id,'qa',sha,DeliveryFailure(signal))
                     feedback='Independent QA failed:\n'+evidence['log']; continue
+                pr_review.prepare(self,self.store.get(job_id),checkout,sha)
                 self.store.update(job_id,state='review'); self.move(job,'Review')
                 record_stage(self, self.store.get(job_id), 'review', git(checkout,'rev-parse','main'))
                 review=self.scheduled_review(self.store.get(job_id),checkout,sha,author)
