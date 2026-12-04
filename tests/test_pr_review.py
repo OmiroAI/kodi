@@ -48,6 +48,23 @@ class PrReviewTests(unittest.TestCase):
             pr_review.comment(self.c,job,self.checkout,self.sha,verdict)
             gh.gh.assert_called_once()
 
+    def test_delivery_failure_only_retries_the_comment(self):
+        self.c.config['state_dir']='/unused'
+        verdict=json.dumps({'approved':False,'blocking_findings':['a regression']})
+        self.c.store.evidence(self.job,self.sha,'review',json.loads(verdict))
+        self.c.store.db.execute('INSERT INTO review_comments(job,sha,verdict) VALUES (?,?,?)',
+                                (self.job,self.sha,verdict))
+        self.c.store.db.commit()
+        with patch('kodi.pr_review.comment',side_effect=[RuntimeError('offline'),None]) as publish:
+            pr_review.deliver_pending(self.c)
+            self.assertGreater(self.c.store.db.execute('SELECT next_try FROM review_comments').fetchone()[0],0)
+            pr_review.deliver_pending(self.c)
+            self.assertEqual(publish.call_count,1)
+            self.c.store.db.execute('UPDATE review_comments SET next_try=0')
+            pr_review.deliver_pending(self.c)
+        self.assertEqual(self.c.store.db.execute('SELECT count(*) FROM review_comments').fetchone()[0],0)
+        self.assertEqual(self.c.store.db.execute("SELECT count(*) FROM evidence WHERE kind='review'").fetchone()[0],1)
+
     def test_failed_qa_cannot_publish(self):
         self.c.store.evidence(self.job,self.sha,'qa',dict(sha=self.sha,passed=False))
         with patch('kodi.pr_review.github.publish') as publish, self.assertRaises(RuntimeError):

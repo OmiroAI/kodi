@@ -2,6 +2,8 @@
 import hashlib
 import json
 import re
+import time
+from pathlib import Path
 
 from . import github
 from .runner import git
@@ -84,3 +86,23 @@ def comment(c, job, checkout, sha, verdict):
             return
     github.gh('api','--method','POST',endpoint,'--input','-',
               stdin=json.dumps(payload))
+
+
+def deliver_pending(c):
+    # Called by the serialized control cycle, outside worker admission.
+    row = c.store.db.execute('SELECT * FROM review_comments WHERE next_try<=? ORDER BY next_try,rowid LIMIT 1',
+                             (time.time(),)).fetchone()
+    if row is None:
+        return
+    key = (row['job'],row['sha'],row['verdict'])
+    job = c.store.get(row['job'])
+    checkout = Path(c.config['state_dir'])/'jobs'/str(row['job'])/'checkout'
+    try:
+        comment(c,job,checkout,row['sha'],json.loads(row['verdict']))
+    except Exception:
+        with c.store.db:
+            c.store.db.execute('UPDATE review_comments SET next_try=? WHERE job=? AND sha=? AND verdict=?',
+                               (time.time()+60,*key))
+        return
+    with c.store.db:
+        c.store.db.execute('DELETE FROM review_comments WHERE job=? AND sha=? AND verdict=?',key)

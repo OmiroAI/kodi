@@ -721,14 +721,16 @@ class Coordinator:
                 'approved':review['approved'], 'blocking_findings':min(len(review['blocking_findings']),1000),
                 'fallback':provider != route['primary']['provider']})
         if getattr(self, '_review_guard', None): self._review_guard()
-        self.store.evidence(job['id'],sha,'review',review)
-        if review.get('blocking_findings'):
-            record_failure(self.store,job['id'],'review',sha,DeliveryFailure('blocking_review'))
-        blockers=self.store.finding_blockers(job['id'],sha,review)
-        if blockers:
-            review={**review, 'approved':False, 'resolution_blockers':blockers}
-        if 'repo' in job.keys():
-            pr_review.comment(self,job,checkout,sha,review)
+        with self.store.write(job['id']):
+            self.store.evidence(job['id'],sha,'review',review)
+            if review.get('blocking_findings'):
+                record_failure(self.store,job['id'],'review',sha,DeliveryFailure('blocking_review'))
+            blockers=self.store.finding_blockers(job['id'],sha,review)
+            if blockers:
+                review={**review,'approved':False,'resolution_blockers':blockers}
+            if dict(job).get('pr_url') and self.config.get('repos',{}).get(dict(job).get('repo'),{}).get('github_repo'):
+                self.store.db.execute('INSERT OR IGNORE INTO review_comments(job,sha,verdict) VALUES (?,?,?)',
+                                      (job['id'],sha,json.dumps(review,sort_keys=True)))
         return review
 
     def process(self, job):
@@ -934,6 +936,7 @@ class Coordinator:
             pr=job['pr_url']
         else:
             pr=github.publish(repo['github_repo'],checkout,self.job_branch(job),job['title'],body)
+        self.store.evidence(job_id,sha,'submission',dict(head=sha,branch=self.job_branch(job),pr_url=pr))
         github.independent_status(repo['github_repo'],sha,pr)
         self.store.update(job_id,state='ci_pending',pr_url=pr,error=None); self.progress(job)
 
@@ -1390,6 +1393,7 @@ class Coordinator:
                     self.approval_timing(job, 'approval_progress')
                     github.refresh_pull(repo['github_repo'],checkout,self.job_branch(job),
                                         sha,new_sha,pr['number'],self.pr_body(refreshed))
+                    self.store.evidence(job['id'],new_sha,'submission',dict(head=new_sha,branch=self.job_branch(job),pr_url=job['pr_url']))
                     github.independent_status(repo['github_repo'],new_sha,job['pr_url'])
                     self.store.evidence(job['id'],new_sha,'merge_settled',{})
                     self.store.update(job['id'],state='ci_pending',error=None); self.progress(job); return
@@ -1586,6 +1590,7 @@ class Coordinator:
                 self.store.evidence(job['id'], job['commit_sha'], 'qa', evidence)
                 if not evidence['passed']:
                     raise RuntimeError('Resumed QA failed; retained candidate requires inspection')
+                pr_review.prepare(self,job,checkout,job['commit_sha'])
                 self.store.update(job['id'], state='review')
             record_stage(self, self.store.get(job['id']), 'review')
             self.resume_review(self.store.get(job['id']))
@@ -1615,6 +1620,7 @@ class Coordinator:
         self.progress(self.store.get(job['id']))
 
     def _tick(self):
+        pr_review.deliver_pending(self)
         for retained in self.store.db.execute("SELECT * FROM jobs WHERE state IN ('qa','review') ORDER BY id").fetchall():
             from .job_control import latest
             if (latest(self.store, retained['id'], 'pause_resumed')

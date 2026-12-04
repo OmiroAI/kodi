@@ -3,7 +3,7 @@ import hashlib
 import json
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, MagicMock, patch
 
 from kodi import review_routing as routing
 from kodi.coordinator import Coordinator
@@ -90,7 +90,7 @@ class RoutingTests(unittest.TestCase):
     def coordinator(self, config):
         coordinator = Coordinator.__new__(Coordinator)
         coordinator.config = config
-        coordinator.store = Mock()
+        coordinator.store = MagicMock()
         coordinator.store.db.execute.return_value.fetchone.return_value = None
         coordinator.store.delivery_contract.return_value = None
         coordinator.store.qa_summary.return_value = {}

@@ -51,6 +51,9 @@ class Store:
         CREATE TABLE IF NOT EXISTS evidence (
           id INTEGER PRIMARY KEY, job INTEGER NOT NULL, sha TEXT NOT NULL,
           kind TEXT NOT NULL, data TEXT NOT NULL, created TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS review_comments (
+          job INTEGER NOT NULL, sha TEXT NOT NULL, verdict TEXT NOT NULL,
+          next_try REAL NOT NULL DEFAULT 0, PRIMARY KEY(job,sha,verdict));
         CREATE TABLE IF NOT EXISTS usage (
           id INTEGER PRIMARY KEY, job INTEGER NOT NULL, provider TEXT NOT NULL,
           model TEXT NOT NULL, data TEXT NOT NULL, seconds REAL NOT NULL,
