@@ -65,3 +65,5 @@ separate gates. These instructions do not authorize live limit changes, service
 operations, recovery or resumption of paused jobs.
 
 Coding and QA release their own slot on local validation errors before dispatch or after a confirmed synchronous exit. An uncertain worker or interrupted remote QA request keeps its reservation.
+
+A terminal Antigravity error can release the owning review slot after the local and configured QA hosts both confirm the named review container has exited. An unreadable response, lost connection, or unavailable inventory leaves ownership intact for reconciliation. The failed verdict cannot authorize a merge.
