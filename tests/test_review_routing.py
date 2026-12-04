@@ -122,9 +122,20 @@ class RoutingTests(unittest.TestCase):
             self.assertEqual(sha, 'c'*40)
             self.assertEqual(selected['qwen_model'], fallback['model'])
         self.assertIs(coordinator.config, config)
-        data = coordinator.store.evidence.call_args_list[0].args[3]
+        data = next(call.args[3] for call in coordinator.store.evidence.call_args_list if call.args[2]=='review_routing')
         self.assertEqual(data['candidate_sha'], 'c'*40)
         self.assertEqual(data['policy_digest'], routing.digest(config['review_routing_policy']))
+
+    def test_compact_routing_and_dispatch_share_the_repository_diff_budget(self):
+        for value in (None,200000):
+            config=configuration()
+            config.update(provider_aware_review_context=True,repos={'test':{} if value is None else {'review_diff_max_chars':value}})
+            c=self.coordinator(config)
+            with patch('kodi.coordinator.git',return_value='base'), patch('kodi.coordinator.review_material',
+                    return_value=('patch','',[])) as material, patch.object(c,'review_provider',return_value={'approved':True}):
+                c.review(dict(id=1,repo='test',requirements=''),Path('/unused'),'c'*40,{})
+            self.assertEqual([(call.kwargs['mode'],call.kwargs['diff_max_chars']) for call in material.call_args_list],
+                             [('compact',value or 100000)]*2)
 
     def test_retained_candidate_cannot_silently_change_policy(self):
         config = configuration()

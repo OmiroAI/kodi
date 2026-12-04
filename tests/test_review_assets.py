@@ -49,6 +49,36 @@ class ReviewAssetTests(unittest.TestCase):
         (docs/'architecture-map.md').write_text('Working copy')
         self.assertIn('Architecture navigation',context_text(self.checkout,sha,architecture_map=True))
 
+    def test_compact_review_includes_exact_dependency_pin(self):
+        (self.checkout / 'vendor' / 'package').mkdir(parents=True)
+        self.git('update-index', '--add', '--cacheinfo', '160000,' + self.base + ',vendor/package')
+        self.git('commit', '-m', 'Pin dependency')
+        sha = self.git('rev-parse', 'HEAD')
+        self.git('config', 'diff.ignoreSubmodules', 'all')
+        diff, _, _ = review_material(self.checkout, self.base, sha, mode='compact')
+        self.assertIn('Subproject commit ' + self.base, diff)
+        self.assertIn('vendor/package', diff)
+        with self.assertRaisesRegex(RuntimeError, 'non-blob'):
+            review_material(self.checkout, self.base, sha, mode='qwen')
+        nested = self.checkout/'vendor/package'
+        subprocess.run(['git','clone','-q','--no-local',str(self.checkout),str(nested)],check=True)
+        subprocess.run(['git','-C',str(nested),'checkout','-q','--detach',self.base],check=True)
+        from kodi.runner import git
+        self.assertIn('vendor/package',git(self.checkout,'diff','--name-only',self.base,sha))
+        (nested/'source.py').write_text('dirty dependency')
+        self.assertIn('vendor/package',git(self.checkout,'status','--porcelain'))
+        with self.assertRaisesRegex(RuntimeError, 'clean exact candidate'):
+            review_material(self.checkout, self.base, sha, mode='compact')
+
+
+    def test_compact_binary_to_gitlink_requires_separate_review(self):
+        (self.checkout/'image.raw').unlink()
+        (self.checkout/'image.raw').mkdir()
+        self.git('update-index','--add','--cacheinfo','160000,'+self.base+',image.raw')
+        self.git('commit','-m','Replace asset with a dependency')
+        with self.assertRaisesRegex(RuntimeError,'binary-to-submodule'):
+            review_material(self.checkout,self.base,self.git('rev-parse','HEAD'),mode='compact')
+
     def test_raw_without_nul_and_source_complete(self):
         sha=self.candidate(b'\xff\xfe\xfd\n')
         raw=subprocess.check_output(['git','diff',self.base,sha],cwd=self.checkout)
