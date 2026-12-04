@@ -42,6 +42,10 @@ class DeliveryFailure(RuntimeError):
         super().__init__(summary(classify(self)))
 
 
+class ReviewWorkerExited(DeliveryFailure):
+    """The review harness returned a terminal failure and its container has exited."""
+
+
 class ReviewModelUnavailable(DeliveryFailure):
     def __init__(self):
         super().__init__('review_model_unavailable')
