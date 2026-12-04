@@ -21,7 +21,7 @@ def review_material(checkout, base, sha, mode="changed", max_chars=1000000, diff
             raise RuntimeError('Cannot read committed review material; inspect the preserved checkout and Git objects before retrying') from None
 
     patches=[]; context=[]; assets=[]
-    paths=git_bytes('diff','--no-renames','--name-only','-z',base,sha).split(b'\0')
+    paths=git_bytes('diff','--ignore-submodules=none','--no-renames','--name-only','-z',base,sha).split(b'\0')
     for raw_path in filter(None,paths):
         try:
             path=raw_path.decode('utf-8')
@@ -73,7 +73,7 @@ def review_material(checkout, base, sha, mode="changed", max_chars=1000000, diff
         if len(''.join(patches))>diff_max_chars:
             raise RuntimeError('Change exceeds review budget; split the task')
     if mode == "compact":
-        if git_bytes("rev-parse","HEAD").decode().strip() != sha or git_bytes("status","--porcelain","--untracked-files=all"):
+        if git_bytes("rev-parse","HEAD").decode().strip() != sha or git_bytes("status","--ignore-submodules=none","--porcelain","--untracked-files=all"):
             raise RuntimeError("Review requires a clean exact candidate checkout")
     if mode == "qwen" and not assets:
         # Tool-less review cannot discover unchanged callers/dependencies itself.

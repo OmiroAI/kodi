@@ -39,11 +39,19 @@ class ReviewAssetTests(unittest.TestCase):
         self.git('update-index', '--add', '--cacheinfo', '160000,' + self.base + ',vendor/package')
         self.git('commit', '-m', 'Pin dependency')
         sha = self.git('rev-parse', 'HEAD')
+        self.git('config', 'diff.ignoreSubmodules', 'all')
         diff, _, _ = review_material(self.checkout, self.base, sha, mode='compact')
         self.assertIn('Subproject commit ' + self.base, diff)
         self.assertIn('vendor/package', diff)
         with self.assertRaisesRegex(RuntimeError, 'non-blob'):
             review_material(self.checkout, self.base, sha, mode='qwen')
+        nested = self.checkout/'vendor/package'
+        subprocess.run(['git','clone','-q','--no-local',str(self.checkout),str(nested)],check=True)
+        subprocess.run(['git','-C',str(nested),'checkout','-q','--detach',self.base],check=True)
+        (nested/'source.py').write_text('dirty dependency')
+        with self.assertRaisesRegex(RuntimeError, 'clean exact candidate'):
+            review_material(self.checkout, self.base, sha, mode='compact')
+
 
     def test_raw_without_nul_and_source_complete(self):
         sha=self.candidate(b'\xff\xfe\xfd\n')
