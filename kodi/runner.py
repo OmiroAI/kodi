@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import shlex
 import subprocess
 import stat
 import tempfile
@@ -10,7 +11,7 @@ import re
 from pathlib import Path
 
 
-from .failures import DeliveryFailure, ReviewModelUnavailable, provider_failure
+from .failures import DeliveryFailure, ReviewModelUnavailable, ReviewWorkerExited, provider_failure
 from .review_routing import GEMINI_REVIEW_MODELS
 
 
@@ -63,6 +64,22 @@ REVIEW_SCHEMA = {
 def git(checkout, *args):
     return subprocess.check_output(['git','-c','core.hooksPath=/dev/null',
                                     '-c','core.fsmonitor=false',*args],cwd=checkout,text=True).strip()
+
+
+def review_workers_stopped(name, qa_host):
+    """Fail closed when either worker host cannot establish container absence."""
+    if not qa_host:
+        return False
+    inventory = ['docker','ps','--filter','name=^/'+name+'$','--format','{{.ID}}']
+    for command in (inventory,['ssh','-o','BatchMode=yes','-o','ConnectTimeout=4',
+                               '--',qa_host,shlex.join(inventory)]):
+        try:
+            live = subprocess.run(command,capture_output=True,text=True,timeout=6)
+        except (OSError,subprocess.TimeoutExpired):
+            return False
+        if live.returncode or live.stdout.strip():
+            return False
+    return True
 
 
 def docker_args(config, name, checkout, auth_dir, output_dir, read_only=False):
@@ -296,6 +313,13 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
                 raise ReviewModelUnavailable()
             if not envelope.get('denied_actions') and quota_exhausted(result.stderr):
                 raise QuotaExhausted('Primary reviewer quota exhausted')
+            if (envelope.get('status') == 'ERROR' and not envelope.get('denied_actions')
+                    and result.returncode not in (125,126,127) and result.returncode >= 0):
+                # A final harness response bounds the provider attempt. Confirm separately
+                # that Docker can inventory workers and no matching container is running.
+                if review_workers_stopped(name,config.get('qa_host')):
+                    reason = provider_failure(result.stderr+'\n'+str(envelope.get('error','')))
+                    raise ReviewWorkerExited(reason.signal)
             if not envelope.get('denied_actions') and transient(result.stderr+'\n'+result.stdout):
                 raise provider_failure(result.stderr+'\n'+result.stdout)
             raise RuntimeError('Antigravity review failed; inspect its local logs')

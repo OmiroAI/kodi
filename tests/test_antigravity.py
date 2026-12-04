@@ -62,6 +62,25 @@ class AntigravityTests(unittest.TestCase):
         _,usage,_=self.invoke(verdict,raw=raw.replace(key,'invalid',1))
         self.assertNotIn('review_session',usage)
 
+    def test_terminal_error_releases_only_after_verified_worker_exit(self):
+        from kodi.failures import ReviewWorkerExited
+        envelope={'status':'ERROR','error':'The stream was interrupted','structured_output':VERDICT}
+        for stopped in (True,False):
+            with self.subTest(stopped=stopped), patch('kodi.runner.review_workers_stopped',return_value=stopped):
+                with self.assertRaises(RuntimeError) as caught: self.invoke(envelope)
+                self.assertEqual(isinstance(caught.exception,ReviewWorkerExited),stopped)
+
+    def test_worker_inventory_checks_both_hosts_and_fails_closed(self):
+        from kodi.runner import review_workers_stopped
+        stopped=subprocess.CompletedProcess([],0,'','')
+        active=subprocess.CompletedProcess([],0,'container-id','')
+        offline=subprocess.CompletedProcess([],255,'','unreachable')
+        for observations,expected in [([stopped,stopped],True),([stopped,active],False),
+                                      ([active],False),([stopped,offline],False)]:
+            with patch('kodi.runner.subprocess.run',side_effect=observations) as run:
+                self.assertEqual(review_workers_stopped('kodi-review-7','qa.example'),expected)
+                self.assertEqual(run.call_count,len(observations))
+
     def test_non_success_status_cannot_pass_even_with_approval(self):
         for status in ['ERROR','CANCELED','WAITING','RUNNING',None]:
             with self.subTest(status=status),self.assertRaises(RuntimeError):
