@@ -57,6 +57,30 @@ class CapacityTests(unittest.TestCase):
         for config in ({}, {'capacity': self.limits}):
             self.assertEqual(displayed_limits(config)['stages']['review'], 'unlimited')
 
+    def test_qa_admission_releases_before_launch_but_retains_uncertain_remote(self):
+        import subprocess
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from kodi import capacity
+        from kodi.runner import qa
+        from kodi.recovery import TransientError
+        repo='qa-fixture'
+        config={'repos':{repo:{}},'qa_host':'qa.example'}
+        c=SimpleNamespace(config=config,store=self.store)
+        job=self.job(repo,'qa')
+        checkout=Path(self.path).parent/'checkout'
+        ok=subprocess.CompletedProcess([],0,b'',b'')
+        with patch('kodi.runner.subprocess.run',side_effect=[
+                ok,subprocess.CompletedProcess([],1,b'',b'connection refused')]):
+            with self.assertRaises(TransientError):
+                capacity.call(c,job,'qa','qa',lambda:qa(config,checkout,'candidate','system'))
+        self.assertEqual(status(self.store,job)['occupied'],[])
+        with patch('kodi.runner.subprocess.run',side_effect=[
+                ok,ok,subprocess.TimeoutExpired('ssh',1)]):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                capacity.call(c,job,'qa','qa',lambda:qa(config,checkout,'candidate','system'))
+        self.assertEqual(len(status(self.store,job)['occupied']),1)
+
     def test_default_coding_and_qa_block_second_worker_during_overlapping_reviews(self):
         from types import SimpleNamespace
         from unittest.mock import patch

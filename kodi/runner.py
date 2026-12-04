@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .failures import DeliveryFailure, ReviewModelUnavailable, provider_failure
 from .review_routing import GEMINI_REVIEW_MODELS
+from .worker_lifecycle import worker_active
 
 
 class QuotaExhausted(DeliveryFailure):
@@ -83,6 +84,7 @@ class WorkerTimeout(DeliveryFailure):
 
 def run_worker(config, checkout, job_dir, prompt, role, provider, on_usage=None,
                on_usage_event=None, usage_phase=None, context_revision=None):
+    worker_active.set(False)
     if provider == 'codex' and config.get('codex_profile'):
         profile = config['codex_profile']
         selection = dict(profile, profile='routing', supported_efforts=[profile['effort']])
@@ -210,9 +212,12 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
     result_path.unlink(missing_ok=True)
     started = time.monotonic()
     try:
+        worker_active.set(True)
         result = subprocess.run(args+command,input=(json.dumps({'event':'user','message':{'content':prompt}})+'\n'
                    if provider=='antigravity' else prompt if provider=='codex' else None),
             text=True,capture_output=True,timeout=config.get('worker_timeout',900))
+        if result.returncode == 0:
+            worker_active.set(False)
     except subprocess.TimeoutExpired as error:
         for filename, data in (('events.jsonl', error.stdout), ('stderr.log', error.stderr)):
             (evidence/filename).write_bytes(data.encode() if isinstance(data, str) else data or b'')
@@ -310,6 +315,7 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
 
 
 def qa(config, checkout, sha, suite):
+    worker_active.set(False)
     archive = checkout.parent/(sha+'.tar')
     with archive.open('wb') as stream:
         subprocess.run(['git','archive','--format=tar',sha],cwd=checkout,stdout=stream,check=True)
@@ -329,6 +335,7 @@ def qa(config, checkout, sha, suite):
             raise TransientError('Independent QA transfer temporarily unavailable')
         raise RuntimeError('Independent QA transfer failed; inspect remote access')
     payload=base64.b64encode(json.dumps({'sha':sha,'suite':suite}).encode()).decode()
+    worker_active.set(True)
     result=subprocess.run(['ssh','-o','BatchMode=yes','-o','ConnectTimeout=10',host,
                            'python3 .local/lib/omiro-dev/qa_remote.py '+payload],
                           capture_output=True,text=True,timeout=660)
@@ -344,10 +351,12 @@ def qa(config, checkout, sha, suite):
                 and failed.get('passed') is False
                 and failed.get('failure_signal') in
                 ('oom_event', 'execution_deadline', 'test_diagnostic')):
+            worker_active.set(False)
             raise DeliveryFailure(failed['failure_signal'])
         from .recovery import TransientError, transient
         if transient(result.stderr): raise TransientError('Independent QA host temporarily unavailable')
         raise RuntimeError('Independent QA host failed; inspect remote setup')
+    worker_active.set(False)
     evidence=json.loads(result.stdout)
     if evidence.get('sha')!=sha: raise RuntimeError('QA evidence commit mismatch')
     evidence['suite']=suite

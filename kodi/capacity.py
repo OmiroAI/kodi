@@ -4,6 +4,7 @@ import sqlite3
 import time
 import uuid
 from contextlib import contextmanager
+from .worker_lifecycle import worker_active
 from .store import StaleClaim
 from .failures import ReviewModelUnavailable
 from .runner import QuotaExhausted
@@ -115,6 +116,7 @@ def admission(coordinator, job, stage, provider, expected_state=None):
     thread = threading.Thread(target=renew, daemon=True)
     thread.start()
     store.capacity_token = token
+    lifecycle = worker_active.set(None)
     started = completed = False
     try:
         # The invocation snapshot is rechecked at the last local dispatch boundary.
@@ -132,12 +134,14 @@ def admission(coordinator, job, stage, provider, expected_state=None):
         completed = True
         raise
     finally:
+        safely_stopped = stage in ('coding', 'qa') and worker_active.get() is False
+        worker_active.reset(lifecycle)
         store.capacity_token = None
         stopped.set()
         thread.join()
         # Only this executor's observed completion releases capacity. Never reap
         # claims on elapsed time, restart, cancellation or a failed thread start.
-        if completed or not started:
+        if completed or not started or safely_stopped:
             with store.db:
                 store.db.execute('UPDATE capacity_claims SET released=? WHERE id=? AND owner=?', (time.time(), token, owner))
 

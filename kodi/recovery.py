@@ -157,6 +157,8 @@ def checkout_identity(checkout):
 def reconcile_report(config, store, job, checkout, directory, author):
     """One durable, read-only report invocation; never an acceptance verdict."""
     from .failures import ReportFailure
+    from .worker_lifecycle import worker_active
+    worker_active.set(False)
     contract = store.delivery_contract(job['id'])
     if not contract:
         return author

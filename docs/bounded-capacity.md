@@ -63,3 +63,5 @@ Local/mocked checks are regression evidence only. Exact-commit independent offli
 QA, different-model source review, required GitHub checks and human approval remain
 separate gates. These instructions do not authorize live limit changes, service
 operations, recovery or resumption of paused jobs.
+
+Coding and QA release their own slot on local validation errors before dispatch or after a confirmed synchronous exit. An uncertain worker or interrupted remote QA request keeps its reservation.
