@@ -29,7 +29,7 @@ def inspect(store, job):
         'SELECT id FROM evidence WHERE job=? ORDER BY id', (job,))]
     plan['requests'] = [dict(r) for r in store.db.execute(
         "SELECT id,job,sha,kind,data FROM evidence WHERE job=? AND kind='review_verdict_attempt' "
-        "UNION ALL SELECT id,job,sha,kind,data FROM evidence WHERE id=(SELECT MAX(id) FROM evidence WHERE job=0 AND kind='review_request') ORDER BY id", (job,))]
+        "UNION ALL SELECT id,job,sha,kind,data FROM evidence WHERE id=(SELECT MAX(id) FROM evidence WHERE job IN (0,?) AND kind='review_request' AND json_extract(data,'$.job')=?) ORDER BY id", (job,job,job))]
     plan['budgets'] = [dict(r) for r in store.db.execute(
         'SELECT action,candidate,attempts FROM recovery_attempts WHERE job=? ORDER BY action,candidate', (job,))]
     plan['executor'] = latest(store, job, 'executor_identity')
@@ -127,17 +127,28 @@ def reconcile(store, job, plan, reference):
     executor = plan['executor']
     discarded = latest(store, job, 'discard_checkpoint') if store.get(job)['state'] == 'discarded' else None
     retained = discarded.get('invocations', []) if discarded else []
+    owners = {r['owner'] for r in plan['capacity']}
+    current_status = store.get(job)['state']
+    terminal = [r for r in plan['invocations'] if r['status'] in ('failed','complete')
+                and owners == {r['id']} and current_status == 'blocked'
+                and executor and executor['token'] == r['id']]
     running = [r for r in plan['invocations'] if r['status'] == 'running' or
                (plan['capacity'] and r['status'] in ('stale', 'failed') and
                 {'id': r['id'], 'snapshot': r['snapshot']} in retained)]
+    running += terminal
     if len(running) != 1 or not executor or executor['token'] != running[0]['id']:
         raise ValueError('Missing exact executor identity; preserve uncertain ownership')
-    if running[0]['snapshot'] != store.snapshot(job) and not (discarded and discarded['identity'] == identity(store.get(job)) and
+    if terminal:
+        old = json.loads(terminal[0]['snapshot'])
+        current = json.loads(store.snapshot(job))
+        if any(old.get(k) != current[k] for k in current if k != 'state'):
+            raise ValueError('Retained candidate changed; preserve uncertain ownership')
+    if not terminal and running[0]['snapshot'] != store.snapshot(job) and not (discarded and discarded['identity'] == identity(store.get(job)) and
             {'id': running[0]['id'], 'snapshot': running[0]['snapshot']} in retained):
         raise ValueError('Stale executor identity; preserve retained work')
     try:
         current = Path('/proc')/str(executor['pid'])/'stat'
-        if current.read_text().split()[21] == executor['start']:
+        if not terminal and current.read_text().split()[21] == executor['start']:
             raise ValueError('Executor process is still alive; reconciliation cannot interrupt service')
     except FileNotFoundError:
         pass
@@ -162,7 +173,7 @@ def reconcile(store, job, plan, reference):
             store.evidence(job, row['sha'], 'review_verdict_attempt',
                            {**data, 'status': 'invalid', 'reconciled': reference})
     if request and request['job'] == job and request['status'] == 'running':
-        store.evidence(0, 'qwen', 'review_request', {**request, 'status': 'reconciled', 'reference': reference})
+        store.evidence(job, request['candidate'], 'review_request', {**request, 'status': 'reconciled', 'reference': reference})
     store.db.execute("UPDATE invocations SET status='reconciled' WHERE id=?", (running[0]['id'],))
     store.db.execute('UPDATE capacity_claims SET released=? WHERE job=? AND released IS NULL', (time.time(), job))
     if store.get(job)['state'] not in ('paused', 'discarded'):

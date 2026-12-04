@@ -13,6 +13,7 @@ class ReviewBudgetTests(unittest.TestCase):
         c.store=Mock()
         c.store.delivery_contract.return_value=None
         c.store.qa_summary.return_value={"outcome":"missing"}
+        c.store.previous_review.return_value = (None, {})
         c.store.review_context.return_value={"findings": []}
         return c
 
@@ -88,7 +89,7 @@ class ReviewBudgetTests(unittest.TestCase):
     def test_explicit_combined_diff_budget_preserves_complete_patch(self):
         from kodi.review_diff import review_material
         for bound, passes in ((100000, False), (200000, True)):
-            with self.subTest(bound=bound), patch('kodi.review_diff.subprocess.check_output', side_effect=[
+            with self.subTest(bound=bound), patch('kodi.workspace.context_text', return_value=''), patch('kodi.review_diff.subprocess.check_output', side_effect=[
                     b'source.py\0', b'', b'100644 blob '+b'a'*40+b'\tsource.py\0',
                     b'x'*100001, b'+'+b'x'*100001]):
                 if passes:

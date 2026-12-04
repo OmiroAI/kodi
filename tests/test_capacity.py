@@ -21,15 +21,85 @@ class CapacityTests(unittest.TestCase):
         self.store.update(row['id'], state=stage)
         return row['id']
 
-    def test_atomic_provider_wait_does_not_reserve_stage(self):
-        first, second, other = [self.job(n, 'review') for n in ('a', 'b', 'c')]
-        self.assertTrue(acquire(self.store, first, 'review', 'qwen', self.limits, 'one'))
-        self.assertIsNone(acquire(self.store, second, 'review', 'qwen', self.limits, 'two'))
-        self.assertTrue(acquire(self.store, other, 'review', 'gemini', self.limits, 'three'))
-        restarted = Store(self.path)
-        self.addCleanup(restarted.db.close)
-        self.assertIn('provider', status(restarted, second)['wait']['reason'])
-        self.assertEqual(len(status(restarted, second)['occupied']), 2)
+    def test_coding_provider_wait_does_not_reserve_stage(self):
+        self.limits['providers']['codex'] = 1
+        first, second, other = [self.job(name, 'coding') for name in ('a', 'b', 'c')]
+        self.assertTrue(acquire(self.store, first, 'coding', 'codex', self.limits, 'one'))
+        self.assertIsNone(acquire(self.store, second, 'coding', 'codex', self.limits, 'two'))
+        self.assertTrue(acquire(self.store, other, 'coding', 'gemini', self.limits, 'three'))
+        self.assertIn('provider', status(self.store, second)['wait']['reason'])
+
+    def test_independent_reviews_share_provider_without_a_slot_ceiling(self):
+        del self.limits['stages']['review']
+        del self.limits['providers']['qwen']
+        validate({'capacity': self.limits})
+        jobs = [self.job(name, 'review') for name in ('a', 'b', 'c')]
+        for job in jobs:
+            self.assertTrue(acquire(self.store, job, 'review', 'qwen', self.limits, str(job)))
+        with self.assertRaisesRegex(RuntimeError, 'requires reconciliation'):
+            acquire(self.store, jobs[0], 'review', 'qwen', self.limits, 'duplicate')
+        self.assertEqual(len(status(self.store, jobs[0])['occupied']), len(jobs))
+
+    def test_default_status_reports_inflight_review_and_unlimited_limit(self):
+        from kodi.capacity import displayed_limits
+        job = self.job('first', 'review')
+        self.store.evidence(job, 'sha', 'review_verdict_attempt', {'status': 'claimed', 'provider': 'gemini'})
+        self.assertEqual(status(self.store, job, {})['occupied'],
+                         [{'job': job, 'stage': 'review', 'provider': 'gemini'}])
+        self.store.evidence(job, 'sha', 'review_verdict_attempt', {'status': 'complete', 'provider': 'gemini'})
+        self.assertEqual(status(self.store, job, {})['occupied'], [])
+        self.store.update(job, state='blocked')
+        self.store.evidence(job, 'sha', 'review_verdict_attempt', {'status': 'claimed', 'provider': 'gemini'})
+        self.assertEqual(status(self.store, job, {})['occupied'], [])
+        self.assertIsNotNone(self.store.begin_invocation(job, 'submission'))
+        self.assertEqual(status(self.store, job, {})['occupied'],
+                         [{'job': job, 'stage': 'review', 'provider': 'gemini'}])
+        for config in ({}, {'capacity': self.limits}):
+            self.assertEqual(displayed_limits(config)['stages']['review'], 'unlimited')
+
+    def test_qa_admission_releases_before_launch_but_retains_uncertain_remote(self):
+        import subprocess
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from kodi import capacity
+        from kodi.runner import qa
+        from kodi.recovery import TransientError
+        repo='qa-fixture'
+        config={'repos':{repo:{}},'qa_host':'qa.example'}
+        c=SimpleNamespace(config=config,store=self.store)
+        job=self.job(repo,'qa')
+        checkout=Path(self.path).parent/'checkout'
+        ok=subprocess.CompletedProcess([],0,b'',b'')
+        with patch('kodi.runner.subprocess.run',side_effect=[
+                ok,subprocess.CompletedProcess([],1,b'',b'connection refused')]):
+            with self.assertRaises(TransientError):
+                capacity.call(c,job,'qa','qa',lambda:qa(config,checkout,'candidate','system'))
+        self.assertEqual(status(self.store,job)['occupied'],[])
+        with patch('kodi.runner.subprocess.run',side_effect=[
+                ok,ok,subprocess.TimeoutExpired('ssh',1)]):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                capacity.call(c,job,'qa','qa',lambda:qa(config,checkout,'candidate','system'))
+        self.assertEqual(len(status(self.store,job)['occupied']),1)
+
+    def test_default_coding_and_qa_block_second_worker_during_overlapping_reviews(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from kodi import capacity
+        config = {'repos': {repo: {} for repo in ('first', 'second', 'reviewing')}}
+        self.job('reviewing', 'review')
+        for stage, provider in [('coding', 'codex'), ('qa', 'qa')]:
+            first, second = [self.job(stage + name, stage) for name in ('first', 'second')]
+            config['repos'].update({stage + name: {} for name in ('first', 'second')})
+            other = Store(self.path)
+            self.addCleanup(other.db.close)
+            c = SimpleNamespace(store=self.store, config=config)
+            waiting = SimpleNamespace(store=other, config=config)
+            with capacity.admission(c, first, stage, provider):
+                with patch.object(capacity.time, 'sleep', side_effect=InterruptedError('waiting')):
+                    with self.assertRaises(InterruptedError):
+                        capacity.call(waiting, second, stage, provider, lambda: self.fail('concurrent admission'))
+                self.assertEqual(capacity.status(other, second)['wait']['reason'], 'stage capacity: '+stage)
+            self.assertTrue(capacity.call(waiting, second, stage, provider, lambda: True))
 
     def test_simultaneous_qa_admission_and_expired_lease(self):
         jobs = [self.job(n, 'qa') for n in ('a', 'b')]

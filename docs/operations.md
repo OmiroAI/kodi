@@ -791,6 +791,13 @@ source identity. Repeat collection and restart the store; no duplicate task shou
 appear. Authorize that batch through the usual Ready workflow, and verify that
 promotion still requires exact source/test excerpts and all independent gates.
 
+With `provider_aware_review_context: true`, an operator can set `review_diff_max_chars`
+in its repository entry (default 100,000, maximum 1,000,000) for compact
+tool-enabled review. Set `review_context_max_chars` high enough for the complete
+patch plus the review contract and QA context. Both limits reject overflow.
+Compact review displays dependency gitlinks as pinned commit changes alongside
+the manifest diff. The superproject does not include the dependency's source.
+
 ### Retired Gemini reviewer models
 
 The default Antigravity reviewer is Gemini 4 Neon (Medium). If the CLI explicitly
@@ -798,3 +805,9 @@ rejects a pinned model before starting a review, Kodi tries Neon, Carbon and
 Hydrogen at Medium effort in order, skipping models already rejected for that
 candidate. Each attempt records the model used. Exhausting the list reports
 a configuration failure. Operator-benchmarked routes keep their exact model.
+
+Independent reviews have no shared concurrency limit. A configured reviewer can
+serve multiple jobs at once. Older numeric review limits are accepted for
+compatibility. Kodi tracks each job's review until completion so duplicate
+requests for the same job still require reconciliation. Coding and QA retain
+their configured stage and provider limits.

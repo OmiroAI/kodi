@@ -164,7 +164,7 @@ class ProfileTests(unittest.TestCase):
                     patch('kodi.coordinator.qa',return_value={'passed':False,'log':'Fix','failure_signal':'test_diagnostic'}), \
                     patch.object(coordinator,'refresh_source'), patch.object(coordinator,'move'), \
                     patch.object(coordinator,'progress'), patch.object(coordinator,'notification'):
-                coordinator.process(job)
+                coordinator.process(coordinator.store.claim())
             self.assertEqual([phase for _,phase in calls],['coding','repair'])
             self.assertEqual(calls[0][0],calls[1][0])
             self.assertEqual(calls[1][0]['effort'],'high')

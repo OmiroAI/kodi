@@ -65,7 +65,7 @@ def usage_report(store, grouping):
     # Completed admission tokens are immutable accounting events; request time
     # is reported separately from queue time and is never added to usage.seconds.
     seen = set()
-    for row in store.db.execute("SELECT data,created FROM evidence WHERE job=0 AND kind='review_request' ORDER BY id"):
+    for row in store.db.execute("SELECT data,created FROM evidence WHERE kind='review_request' ORDER BY id"):
         data = json.loads(row['data'])
         if data.get('status') != 'complete' or data['token'] in seen:
             continue

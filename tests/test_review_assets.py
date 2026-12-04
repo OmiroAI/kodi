@@ -34,6 +34,51 @@ class ReviewAssetTests(unittest.TestCase):
         self.git('add','.'); self.git('commit','-m','candidate')
         return self.git('rev-parse','HEAD')
 
+    def test_exact_candidate_architecture_map_and_review_context(self):
+        from kodi.workspace import context_text
+        self.assertEqual(context_text(self.checkout,self.base,architecture_map=True),'')
+        docs=self.checkout/'docs'
+        docs.mkdir()
+        (docs/'architecture-map.md').write_text('Architecture navigation')
+        (docs/'kodi-context.md').write_text('Repository orientation')
+        sha=self.candidate(b'plain text')
+        for mode in ('compact','changed','qwen'):
+            _,context,_=review_material(self.checkout,self.base,sha,mode=mode)
+            self.assertIn('Architecture navigation',context)
+            self.assertIn('Repository orientation',context)
+        (docs/'architecture-map.md').write_text('Working copy')
+        self.assertIn('Architecture navigation',context_text(self.checkout,sha,architecture_map=True))
+
+    def test_compact_review_includes_exact_dependency_pin(self):
+        (self.checkout / 'vendor' / 'package').mkdir(parents=True)
+        self.git('update-index', '--add', '--cacheinfo', '160000,' + self.base + ',vendor/package')
+        self.git('commit', '-m', 'Pin dependency')
+        sha = self.git('rev-parse', 'HEAD')
+        self.git('config', 'diff.ignoreSubmodules', 'all')
+        diff, _, _ = review_material(self.checkout, self.base, sha, mode='compact')
+        self.assertIn('Subproject commit ' + self.base, diff)
+        self.assertIn('vendor/package', diff)
+        with self.assertRaisesRegex(RuntimeError, 'non-blob'):
+            review_material(self.checkout, self.base, sha, mode='qwen')
+        nested = self.checkout/'vendor/package'
+        subprocess.run(['git','clone','-q','--no-local',str(self.checkout),str(nested)],check=True)
+        subprocess.run(['git','-C',str(nested),'checkout','-q','--detach',self.base],check=True)
+        from kodi.runner import git
+        self.assertIn('vendor/package',git(self.checkout,'diff','--name-only',self.base,sha))
+        (nested/'source.py').write_text('dirty dependency')
+        self.assertIn('vendor/package',git(self.checkout,'status','--porcelain'))
+        with self.assertRaisesRegex(RuntimeError, 'clean exact candidate'):
+            review_material(self.checkout, self.base, sha, mode='compact')
+
+
+    def test_compact_binary_to_gitlink_requires_separate_review(self):
+        (self.checkout/'image.raw').unlink()
+        (self.checkout/'image.raw').mkdir()
+        self.git('update-index','--add','--cacheinfo','160000,'+self.base+',image.raw')
+        self.git('commit','-m','Replace asset with a dependency')
+        with self.assertRaisesRegex(RuntimeError,'binary-to-submodule'):
+            review_material(self.checkout,self.base,self.git('rev-parse','HEAD'),mode='compact')
+
     def test_raw_without_nul_and_source_complete(self):
         sha=self.candidate(b'\xff\xfe\xfd\n')
         raw=subprocess.check_output(['git','diff',self.base,sha],cwd=self.checkout)
@@ -190,7 +235,7 @@ class ReviewAssetTests(unittest.TestCase):
                 coordinator,'publish') as publish, patch('kodi.coordinator.run_worker',
                 side_effect=write_candidate) as worker, patch('kodi.coordinator.qa',
                 return_value={'passed':True}) as qa:
-            coordinator.process(job)
+            coordinator.process(coordinator.store.claim())
             publish.assert_not_called()
             worker.assert_called_once()  # Author only: unsupported review never launches.
         blocked=coordinator.store.get(job['id'])
@@ -253,6 +298,9 @@ class ReviewAssetTests(unittest.TestCase):
 
     def test_compact_branch_and_independent_fallback_context(self):
         self.git('rm','image.raw')
+        (self.checkout/'docs').mkdir()
+        for name in ('architecture-map.md','kodi-context.md'):
+            (self.checkout/'docs'/name).write_text('Navigation for '+name)
         (self.checkout/'caller.py').write_text('from source import old\n'+'# unchanged dependency\n'*150)
         self.git('add','.'); self.git('commit','-m','prepare text baseline')
         self.git('branch','-f','main','HEAD')
@@ -268,7 +316,7 @@ class ReviewAssetTests(unittest.TestCase):
         self.git('add','.'); self.git('commit','-m','upstream only')
         self.git('checkout','candidate')
         compact,context,_=review_material(self.checkout,base,sha,mode='compact')
-        self.assertEqual(context,'')
+        self.assertIn('Navigation for architecture-map.md',context)
         self.assertIn('+first_repair = True',compact)
         self.assertIn('+second_repair = True',compact)
         self.assertNotIn('upstream_only',compact)
@@ -283,6 +331,7 @@ class ReviewAssetTests(unittest.TestCase):
         with patch.object(coordinator,'review_provider',side_effect=[QuotaExhausted(),{}]) as provider:
             coordinator.review(job,self.checkout,sha,{'test_steps':['Check both repairs']})
         primary,fallback=[c.args[3] for c in provider.call_args_list]
+        self.assertIn(context,primary)
         self.assertNotIn('File caller.py:',primary)
         self.assertIn(rich,fallback)
         self.assertIn('Check both repairs',primary)

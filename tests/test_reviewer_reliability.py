@@ -13,7 +13,10 @@ class ReliabilityTests(unittest.TestCase):
             path = Path(directory)/'state.db'
             first, second = Store(path), Store(path)
             job = first.enqueue('example:1', 'project', 'Review', 'Requirements')['id']
+            other = second.enqueue('example:other', 'project', 'Other review', 'Requirements')['id']
             with request(first, job, 'candidate', 'qwen'):
+                with request(second, other, 'candidate', 'qwen'):
+                    pass
                 with self.assertRaises(AdmissionBusy):
                     with request(second, job, 'candidate', 'qwen'):
                         self.fail('concurrent request admitted')
@@ -28,6 +31,26 @@ class ReliabilityTests(unittest.TestCase):
                     self.fail('uncertain request replaced')
             for store in (first, second, restarted):
                 store.db.close()
+
+    def test_worker_scoped_qwen_accounting_handles_parallel_jobs(self):
+        from kodi.usage import usage_report
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'jobs.db'
+            store = Store(path)
+            self.addCleanup(store.db.close)
+            workers = []
+            for name in ('first', 'second'):
+                job = store.enqueue(name, name, name, 'Review independently')['id']
+                store.update(job, state='review')
+                token = store.begin_invocation(job, 'review')
+                worker = Store(path, token)
+                self.addCleanup(worker.db.close)
+                workers.append((worker, job))
+            with request(*workers[0], 'sha-a', 'qwen'):
+                with request(*workers[1], 'sha-b', 'qwen'):
+                    pass
+            for _, job in workers:
+                self.assertEqual(usage_report(store, 'tasks')[str(job)]['review_request_timing']['requests'], 1)
 
     def test_consistency(self):
         valid = dict(approved=True, criteria_met=True, simple=True,

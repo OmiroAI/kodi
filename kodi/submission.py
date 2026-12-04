@@ -16,14 +16,14 @@ from .store import Store, StaleClaim
 from .source import clone_checkout
 
 
-def validate_pull(repository, pull, branch, sha):
+def validate_pull(repository, pull, branch, sha, *, allow_auto_merge=False):
     owner, name = repository.split('/')
     if (pull['state'] != 'OPEN' or pull['baseRefName'] != 'main'
             or pull['headRefName'] != branch or pull['headRefOid'] != sha
             or (pull.get('headRepository') or {}).get('name') != name
             or (pull.get('headRepositoryOwner') or {}).get('login', '').lower() != owner.lower()):
         raise RuntimeError('PR must be open, target main, and match the configured repository and workspace head')
-    if pull.get('autoMergeRequest'):
+    if pull.get('autoMergeRequest') and not allow_auto_merge:
         raise RuntimeError('Disable the existing auto-merge request before submitting the PR')
 
 
@@ -106,10 +106,12 @@ def _submit(c, repo_key, workspace, pr_url, title, requirements, author, deliver
     if github.remote_head(repo['github_repo'], branch) != sha:
         raise RuntimeError('Push the workspace commit to the PR branch before submitting')
     active = c.store.db.execute("""SELECT 1 FROM jobs WHERE state IN
-        ('coding','qa','review','publishing','merge_pending','merge_updating') OR
+        ('publishing','merge_pending','merge_updating') OR
+        (state IN ('coding','qa') AND ?=0) OR
+        (state IN ('coding','qa','review') AND (pr_url=? OR (repo=? AND branch=?))) OR
         (state NOT IN ('done','cancelled') AND EXISTS
          (SELECT 1 FROM evidence WHERE job=jobs.id AND kind='merge_maintenance'
-          AND id>COALESCE((SELECT MAX(id) FROM evidence WHERE job=jobs.id AND kind='merge_released'),0)))""").fetchone()
+          AND id>COALESCE((SELECT MAX(id) FROM evidence WHERE job=jobs.id AND kind='merge_released'),0)))""", (bool(c.config.get('capacity')), pr_url, repo_key, branch)).fetchone()
     if active:
         raise SubmissionBusy('An active delivery or merge owns the serialized slot; retry later')
     for tracked in c.store.db.execute("SELECT * FROM jobs WHERE repo=? AND state NOT IN ('done','cancelled')",

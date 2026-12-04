@@ -3,7 +3,7 @@ import hashlib
 import json
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, MagicMock, patch
 
 from kodi import review_routing as routing
 from kodi.coordinator import Coordinator
@@ -90,10 +90,11 @@ class RoutingTests(unittest.TestCase):
     def coordinator(self, config):
         coordinator = Coordinator.__new__(Coordinator)
         coordinator.config = config
-        coordinator.store = Mock()
+        coordinator.store = MagicMock()
         coordinator.store.db.execute.return_value.fetchone.return_value = None
         coordinator.store.delivery_contract.return_value = None
         coordinator.store.qa_summary.return_value = {}
+        coordinator.store.previous_review.return_value = (None, {})
         coordinator.store.review_context.return_value = {'findings': []}
         return coordinator
 
@@ -121,9 +122,20 @@ class RoutingTests(unittest.TestCase):
             self.assertEqual(sha, 'c'*40)
             self.assertEqual(selected['qwen_model'], fallback['model'])
         self.assertIs(coordinator.config, config)
-        data = coordinator.store.evidence.call_args_list[0].args[3]
+        data = next(call.args[3] for call in coordinator.store.evidence.call_args_list if call.args[2]=='review_routing')
         self.assertEqual(data['candidate_sha'], 'c'*40)
         self.assertEqual(data['policy_digest'], routing.digest(config['review_routing_policy']))
+
+    def test_compact_routing_and_dispatch_share_the_repository_diff_budget(self):
+        for value in (None,200000):
+            config=configuration()
+            config.update(provider_aware_review_context=True,repos={'test':{} if value is None else {'review_diff_max_chars':value}})
+            c=self.coordinator(config)
+            with patch('kodi.coordinator.git',return_value='base'), patch('kodi.coordinator.review_material',
+                    return_value=('patch','',[])) as material, patch.object(c,'review_provider',return_value={'approved':True}):
+                c.review(dict(id=1,repo='test',requirements=''),Path('/unused'),'c'*40,{})
+            self.assertEqual([(call.kwargs['mode'],call.kwargs['diff_max_chars']) for call in material.call_args_list],
+                             [('compact',value or 100000)]*2)
 
     def test_retained_candidate_cannot_silently_change_policy(self):
         config = configuration()
@@ -154,6 +166,23 @@ class RoutingTests(unittest.TestCase):
         with patch('kodi.coordinator.run_worker', return_value=(verdict, {}, 0)):
             with self.assertRaises(RuntimeError):
                 coordinator._review_provider(dict(id=1), Path('/unused'), 'a'*40, 'full scope', 'antigravity')
+
+    def test_conversation_reuse_is_scoped_to_pr_provider_and_model(self):
+        config=configuration()
+        config['antigravity_model']='gemini-test'
+        c=self.coordinator(config)
+        c.store.finding_blockers.return_value=[]
+        verdict=dict(approved=True, criteria_met=True, simple=True, summary='ok', blocking_findings=[])
+        prior=dict(provider='antigravity', model='gemini-test', session_pr='test-pr', session_id='saved')
+        for change, expected in [({}, 'saved'), ({'session_pr':'other'}, None),
+                                 ({'model':'other'}, None), ({'provider':'qwen'}, None)]:
+            with self.subTest(change=change), patch('kodi.coordinator.run_worker',
+                    return_value=(verdict,{'review_session':'recorded'},0)) as worker:
+                c.store.previous_review.return_value=('a'*40,dict(prior,**change))
+                c._review_provider(dict(id=1,pr_url='test-pr'),Path('/unused'),'b'*40,'scope','antigravity')
+                self.assertEqual(worker.call_args.args[0].get('review_session'), expected)
+                saved=next(x.args[3] for x in reversed(c.store.evidence.call_args_list) if x.args[2]=='review')
+                self.assertEqual((saved['session_id'],saved['session_pr']),('recorded','test-pr'))
 
     def test_failed_routed_invocation_records_bounded_failure(self):
         config = configuration()

@@ -94,6 +94,21 @@ class JobControlTests(unittest.TestCase):
         self.act('resume')
         self.assertEqual(self.store.get(self.job)['state'], 'qa')
 
+    def test_completed_executor_can_reconcile_its_own_retained_qa_claim(self):
+        import os
+        from kodi.capacity import acquire
+        self.store.update(self.job,state='qa',commit_sha='a'*40)
+        token=self.store.begin_invocation(self.job,'checkpoint')
+        self.store.evidence(self.job,'a'*40,'executor_identity',
+            dict(token=token,pid=os.getpid(),start=Path('/proc/self/stat').read_text().split()[21]))
+        acquire(self.store,self.job,'qa','qa',{'stages':{'qa':1},'providers':{'qa':1}},token)
+        with self.store.db:
+            self.store.db.execute("UPDATE invocations SET status='complete' WHERE id=?",(token,))
+        self.store.update(self.job,state='blocked')
+        control(self.store,self.job,'reconcile',inspect(self.store,self.job)['digest'],'remote-completion:verified')
+        self.assertEqual(self.store.get(self.job)['state'],'paused')
+        self.assertFalse(inspect(self.store,self.job)['capacity'])
+
     def test_lock_owner_is_reported_only_while_held(self):
         from kodi.delivery_lock import acquire, status
         with acquire(self.tmp.name, 'independent validation', self.job):
