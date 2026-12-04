@@ -8,7 +8,8 @@ def permits_stage(coordinator, job, stage):
     if not job['board_id'] or not settings or coordinator.config.get('board_backend') == 'native':
         return True
     matches = [task for task in coordinator.board.tasks(settings) if task['id'] == job['board_id']]
-    return (len(matches) == 1 and matches[0].get('workflow_step_id') == settings['steps'][stage]
+    expected = settings['steps'].get(stage)
+    return (expected is not None and len(matches) == 1 and matches[0].get('workflow_step_id') == expected
             and (matches[0].get('description') or '').split('\n\n---\nKodi status:')[0] == job['requirements'])
 
 

@@ -21,6 +21,22 @@ class CapacityTests(unittest.TestCase):
         self.store.update(row['id'], state=stage)
         return row['id']
 
+    def test_external_qa_admission_uses_configured_qa_step(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from kodi.capacity import admission
+        job = self.job('example', 'qa')
+        self.store.update(job, board_id='card')
+        board = Mock()
+        board.tasks.return_value = [dict(id='card', workflow_step_id='step', description='Implement behavior')]
+        config = {'repos': {'example': {}}, 'capacity': self.limits, 'board': {'steps': {'QA': 'step'}}}
+        coordinator = SimpleNamespace(store=self.store, config=config, board=board)
+        with admission(coordinator, job, 'qa', 'qa'):
+            self.assertEqual(len(status(self.store, job)['occupied']), 1)
+        config['board']['steps'].clear()
+        with self.assertRaises(StaleClaim), admission(coordinator, job, 'qa', 'qa'):
+            self.fail('Missing external board stage permitted dispatch')
+
     def test_native_qa_admission_uses_job_even_when_card_lags(self):
         from types import SimpleNamespace
         from kodi.capacity import admission

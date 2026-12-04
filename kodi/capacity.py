@@ -90,7 +90,7 @@ def admission(coordinator, job, stage, provider, expected_state=None):
                 or coordinator.config['repos'][current['repo']].get('enabled', True) is not True):
             raise StaleClaim()
         if coordinator.config.get('capacity'):
-            expected = {'validated': 'Review', 'merge_updating': 'Human review', 'merge_pending': 'Human review',
+            expected = {'qa': 'QA', 'validated': 'Review', 'merge_updating': 'Human review', 'merge_pending': 'Human review',
                         'human_review': 'Human review'}.get(expected_state or stage, (expected_state or stage).capitalize())
             if not permits_stage(coordinator, current, expected):
                 raise StaleClaim()
