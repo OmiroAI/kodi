@@ -168,3 +168,7 @@ human merge approval.
 Changes to repository instructions (including nested `AGENTS.md` files) go
 through ordinary PR review. Kodi flags the change in the published PR description
 and the Telegram review request. Other protections on the same path still apply.
+
+If submission loses admission before QA or review can finish, check the job status.
+A stale submission with unchanged ownership and no outstanding capacity claim is
+marked blocked with the failed stage. Inspect it before resubmitting.
