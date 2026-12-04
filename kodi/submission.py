@@ -73,8 +73,20 @@ def independent_work(c, job, lock):
             status = 'stale'
             raise
         finally:
-            with worker.db:
-                worker.db.execute('UPDATE invocations SET status=? WHERE id=?', (status, token))
+            with original.write(job):
+                invocation = original.db.execute(
+                    'SELECT status,snapshot FROM invocations WHERE id=?', (token,)).fetchone()
+                current = original.get(job)
+                if (status == 'stale' and invocation['status'] == 'running'
+                        and invocation['snapshot'] == original.snapshot(job)
+                        and current['state'] in ('qa', 'review')
+                        and not original.db.execute(
+                            'SELECT 1 FROM capacity_claims WHERE job=? AND released IS NULL',
+                            (job,)).fetchone()):
+                    original.update(job, state='blocked', error=(
+                        'Submission lost admission during '+current['state']+
+                        '; inspect the job and resubmit the current PR.'))
+                original.db.execute('UPDATE invocations SET status=? WHERE id=?', (status, token))
             c.store = original
             worker.db.close()
 

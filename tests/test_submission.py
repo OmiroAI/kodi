@@ -25,6 +25,25 @@ def git_at(path, *args):
 
 
 class SubmissionTests(unittest.TestCase):
+    def test_stale_submission_reconciles_only_its_own_stage(self):
+        from types import SimpleNamespace
+        from kodi.store import StaleClaim
+        from kodi.submission import independent_work
+        with tempfile.TemporaryDirectory() as folder:
+            store = Store(Path(folder)/'jobs.db')
+            self.addCleanup(store.db.close)
+            c = SimpleNamespace(store=store)
+            for external_change in (False, True):
+                job = store.enqueue(str(external_change), 'sample', 'title', 'scope')['id']
+                store.update(job, state='qa')
+                with (Path(folder)/'lock').open('a') as lock, self.assertRaises(StaleClaim):
+                    with independent_work(c, job, lock):
+                        if external_change:
+                            store.update(job, state='cancelled')
+                        raise StaleClaim()
+                self.assertEqual(store.get(job)['state'], 'cancelled' if external_change else 'blocked')
+                self.assertEqual(store.invocation_status(job)['status'], 'stale')
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         root = Path(temp.name)
