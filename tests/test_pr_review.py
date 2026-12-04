@@ -1,4 +1,5 @@
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -14,7 +15,9 @@ class PrReviewTests(unittest.TestCase):
         self.c.store = Store(':memory:')
         self.addCleanup(self.c.store.db.close)
         self.repo = 'Example/project'
-        self.c.config = {'repos': {'example': {'github_repo': self.repo}}}
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.c.config = {'state_dir':tmp.name,'repos': {'example': {'github_repo': self.repo}}}
         job = self.c.store.enqueue('issue', 'example', 'Fix retry', 'Private task')
         self.job = job['id']
         self.branch = self.c.job_branch(job)
@@ -55,7 +58,7 @@ class PrReviewTests(unittest.TestCase):
         self.c.store.db.execute('INSERT INTO review_comments(job,sha,verdict) VALUES (?,?,?)',
                                 (self.job,self.sha,verdict))
         self.c.store.db.commit()
-        with patch('kodi.pr_review.comment',side_effect=[RuntimeError('offline'),None]) as publish:
+        with patch('kodi.pr_review.comment',side_effect=[ConnectionError('offline'),None]) as publish:
             pr_review.deliver_pending(self.c)
             self.assertGreater(self.c.store.db.execute('SELECT next_try FROM review_comments').fetchone()[0],0)
             pr_review.deliver_pending(self.c)
@@ -64,6 +67,50 @@ class PrReviewTests(unittest.TestCase):
             pr_review.deliver_pending(self.c)
         self.assertEqual(self.c.store.db.execute('SELECT count(*) FROM review_comments').fetchone()[0],0)
         self.assertEqual(self.c.store.db.execute("SELECT count(*) FROM evidence WHERE kind='review'").fetchone()[0],1)
+
+    def test_repair_recovers_after_remote_push_before_receipt(self):
+        old='b'*40
+        self.c.store.update(self.job,pr_url=self.url,branch=self.branch)
+        self.c.store.evidence(self.job,old,'submission',dict(head=old))
+        job=self.c.store.get(self.job)
+        with patch('kodi.pr_review.github') as gh, patch('kodi.pr_review.git',side_effect=[self.sha,'','']*3):
+            gh.pull.return_value=dict(self.pull,headRefOid='c'*40)
+            with self.assertRaisesRegex(RuntimeError,'changed outside'):
+                pr_review.prepare(self.c,job,self.checkout,self.sha)
+            gh.refresh_pull.assert_not_called()
+            gh.pull.return_value=dict(self.pull,headRefOid=old)
+            gh.refresh_pull.side_effect=ConnectionError()
+            with self.assertRaises(ConnectionError):
+                pr_review.prepare(self.c,job,self.checkout,self.sha)
+            gh.pull.return_value=self.pull
+            pr_review.prepare(self.c,job,self.checkout,self.sha)
+            gh.refresh_pull.assert_called_once()
+            gh.gh.assert_called_once()
+        row=self.c.store.db.execute("SELECT data FROM evidence WHERE kind='submission' ORDER BY id DESC LIMIT 1").fetchone()
+        self.assertEqual(json.loads(row[0])['head'],self.sha)
+
+    def test_rebase_comments_require_known_head(self):
+        self.c.store.update(self.job,pr_url=self.url,branch=self.branch)
+        job=self.c.store.get(self.job)
+        with patch('kodi.pr_review.github') as gh, patch('kodi.pr_review.git',return_value='file.py'):
+            gh.pull.return_value=self.pull
+            gh.api_pages.return_value=[]
+            verdict=dict(approved=False,resolution_blockers=['unverified'])
+            with self.assertRaisesRegex(RuntimeError,'PR changed'):
+                pr_review.comment(self.c,job,self.checkout,'c'*40,verdict)
+            for kind,data in [('merge_maintenance',{'expected_head':self.sha}),('submission',{'head':self.sha})]:
+                self.c.store.evidence(self.job,self.sha,kind,data)
+                pr_review.comment(self.c,job,self.checkout,'c'*40,verdict)
+                self.assertIn('repos/Example/project/issues/1/comments',gh.gh.call_args.args)
+                self.assertIn('verification',gh.gh.call_args.kwargs['stdin'])
+
+    def test_permanent_comment_failure_is_retired(self):
+        self.c.store.db.execute('INSERT INTO review_comments(job,sha,verdict) VALUES (?,?,?)',
+                                (self.job,self.sha,'{}'))
+        with patch('kodi.pr_review.comment',side_effect=ValueError('closed')):
+            pr_review.deliver_pending(self.c)
+        self.assertFalse(self.c.store.db.execute('SELECT 1 FROM review_comments').fetchone())
+        self.assertTrue(self.c.store.db.execute("SELECT 1 FROM evidence WHERE kind='review_comment_undelivered'").fetchone())
 
     def test_failed_qa_cannot_publish(self):
         self.c.store.evidence(self.job,self.sha,'qa',dict(sha=self.sha,passed=False))

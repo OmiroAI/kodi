@@ -127,3 +127,5 @@ categories. Detailed reviewer prose, private requirements and QA logs stay in
 Kodi. The bot's comment does not count as human approval.
 
 A persisted verdict queues comment delivery separately. Temporary GitHub failures retry the comment without reacquiring reviewer capacity or rerunning the source review.
+
+Comment transport uses its own lock. Transient failures get up to five delivery attempts; permanent failures leave a private diagnostic. Terminal jobs retire pending comments.

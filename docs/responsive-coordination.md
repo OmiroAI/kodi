@@ -15,7 +15,7 @@ invalidate the snapshot even when the state is subsequently restored. Metadata
 refreshes and idempotent updates retain ownership. SQLite transactions commit
 worker writes immediately, so control connections observe them during execution.
 Usage is still recorded for stale execution; acceptance and budget writes are fenced.
-The executor never publishes. A later control cycle rechecks acceptance, checkout,
+Agent containers have no publisher credentials. After QA, the host coordinator takes the delivery lock, rechecks invocation ownership and pause state, and publishes the draft before starting review. A later control cycle rechecks acceptance, checkout,
 head and base before publication or a leased update. Mutation intent and protected
 merge requests remain serialized with the existing delivery lock. Uncertain
 publication retains its existing inspection requirement.

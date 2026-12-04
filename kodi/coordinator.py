@@ -1557,6 +1557,15 @@ class Coordinator:
         except BlockingIOError:
             self.store.metric('lock_busy', time.monotonic()-started)
             return
+        # Comment transport has no delivery authority and must not hold up merges.
+        with (Path(self.config['state_dir'])/'review-comments.lock').open('a+') as outbox:
+            import fcntl
+            try:
+                fcntl.flock(outbox,fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                pass
+            else:
+                pr_review.deliver_pending(self)
         # Queue projections contain dashboard HTTP and do not mutate delivery
         # ownership. Keep their potentially long bookkeeping outside the lock.
         for waiting in self.store.db.execute("SELECT * FROM jobs WHERE state IN ('queued','paused') ORDER BY id").fetchall():
@@ -1620,7 +1629,6 @@ class Coordinator:
         self.progress(self.store.get(job['id']))
 
     def _tick(self):
-        pr_review.deliver_pending(self)
         for retained in self.store.db.execute("SELECT * FROM jobs WHERE state IN ('qa','review') ORDER BY id").fetchall():
             from .job_control import latest
             if (latest(self.store, retained['id'], 'pause_resumed')

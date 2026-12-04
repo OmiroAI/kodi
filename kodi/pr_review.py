@@ -1,4 +1,6 @@
 """Host-side publication of draft candidates and public review feedback."""
+import fcntl
+from contextlib import nullcontext
 import hashlib
 import json
 import re
@@ -6,6 +8,9 @@ import time
 from pathlib import Path
 
 from . import github
+from .job_control import boundary
+from .store import StaleClaim
+from .failures import DeliveryFailure, classify
 from .runner import git
 from .submission import validate_pull
 
@@ -14,6 +19,23 @@ def prepare(c, job, checkout, sha):
     repo = c.config.get('repos', {}).get(job['repo'], {}).get('github_repo')
     if not repo:
         return job
+    # The host may be driving a checkpoint outside the control cycle. Take the
+    # same publication lock used by the operator controls before checking the fence.
+    held = getattr(c,'_delivery_handle',None)
+    handle = nullcontext(held) if held else (Path(c.config['state_dir'])/'delivery.lock').open('a+')
+    with handle as lock:
+        if not held:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+        current = c.store.get(job['id'])
+        if current['state'] != 'qa' or current['commit_sha'] != sha:
+            raise StaleClaim()
+        boundary(c.store,job['id'],'qa')
+        if not github.authenticated():
+            raise RuntimeError('Dedicated GitHub App required for draft publication')
+        return _publish_draft(c,current,checkout,sha,repo)
+
+
+def _publish_draft(c,job,checkout,sha,repo):
     outcome, _ = c.store.candidate_qa(job['id'], sha)
     if outcome != 'passed' or git(checkout,'rev-parse','HEAD') != sha or git(checkout,'status','--porcelain'):
         raise RuntimeError('Draft publication requires a clean candidate with passing QA')
@@ -38,8 +60,16 @@ def prepare(c, job, checkout, sha):
         if not row or json.loads(row['data']).get('head') != old:
             raise RuntimeError('PR head changed outside Kodi; resubmit the new head')
         github.refresh_pull(repo,checkout,branch,old,sha,pull['number'],body)
-    if not job['pr_url'] or old != sha:
+    receipt = c.store.db.execute("SELECT data FROM evidence WHERE job=? AND kind='submission' ORDER BY id DESC LIMIT 1",
+                                 (job['id'],)).fetchone()
+    if not receipt or json.loads(receipt['data']).get('head') != sha:
+        if job['pr_url'] and old == sha and receipt:
+            # The branch push succeeded on a previous attempt, but the body or
+            # local receipt may not have been persisted.
+            github.gh('api','--method','PATCH',f"repos/{repo}/pulls/{pull['number']}",
+                      '--input','-',stdin=json.dumps({'body':body}))
         c.store.evidence(job['id'],sha,'submission',dict(head=sha,branch=branch,pr_url=url))
+    if job['pr_url'] != url or job['branch'] != branch:
         c.store.update(job['id'],pr_url=url,branch=branch)
     return c.store.get(job['id'])
 
@@ -105,11 +135,17 @@ def deliver_pending(c):
     job = c.store.get(row['job'])
     checkout = Path(c.config['state_dir'])/'jobs'/str(row['job'])/'checkout'
     try:
-        comment(c,job,checkout,row['sha'],json.loads(row['verdict']))
-    except Exception:
-        with c.store.db:
-            c.store.db.execute('UPDATE review_comments SET next_try=? WHERE job=? AND sha=? AND verdict=?',
-                               (time.time()+60,*key))
-        return
+        if job['state'] not in ('done','cancelled','discarded'):
+            comment(c,job,checkout,row['sha'],json.loads(row['verdict']))
+    except Exception as error:
+        temporary = isinstance(error,(TimeoutError,ConnectionError)) or (
+            isinstance(error,DeliveryFailure) and classify(error)['retry_eligible'])
+        if temporary and row['attempts'] < 4:
+            with c.store.db:
+                c.store.db.execute('UPDATE review_comments SET next_try=?, attempts=attempts+1 WHERE job=? AND sha=? AND verdict=?',
+                                   (time.time()+60*(2**row['attempts']),*key))
+            return
+        c.store.evidence(job['id'],row['sha'],'review_comment_undelivered',
+                         {'attempts':row['attempts']+1,'error_type':type(error).__name__})
     with c.store.db:
         c.store.db.execute('DELETE FROM review_comments WHERE job=? AND sha=? AND verdict=?',key)

@@ -78,6 +78,8 @@ class Store:
         # Existing task jobs retain their derived branch name.
         with self.db:
             self.db.execute('BEGIN IMMEDIATE')
+            if 'attempts' not in {r[1] for r in self.db.execute('PRAGMA table_info(review_comments)')}:
+                self.db.execute('ALTER TABLE review_comments ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0')
             columns = {row[1] for row in self.db.execute('PRAGMA table_info(usage)')}
             for column in ('phase', 'outcome'):
                 if column not in columns:
