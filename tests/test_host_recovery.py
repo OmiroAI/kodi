@@ -144,6 +144,8 @@ class HostRecoveryTests(unittest.TestCase):
     def test_same_sha_review_preserves_qa_pr_attempt_and_replay_is_noop(self):
         store = self.c.store
         original = dict(store.get(self.id))
+        unrelated = store.enqueue('unrelated', 'other', 'Unrelated coding', 'Keep coding')
+        store.update(unrelated['id'], state='coding')
         def review(*args):
             store.evidence(self.id, 'a'*40, 'review', {'approved':True,'criteria_met':True,'simple':True,
                 'author_family':'codex','reviewer_family':'gemini','blocking_findings':[]})

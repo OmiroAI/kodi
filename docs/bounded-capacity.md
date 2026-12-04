@@ -1,7 +1,6 @@
 # Bounded worker admission
 
-Worker capacity is opt-in. Without `capacity`, the existing single active-job
-queue rule remains in effect. An operator can configure a disposable coordinator
+Worker capacity is opt-in. Without `capacity`, coding and QA keep serialized admission. Independent reviews can overlap. An operator can configure a disposable coordinator
 with the following complete policy; this does not change a running installation:
 
 ```json
@@ -14,13 +13,13 @@ with the following complete policy; this does not change a running installation:
 ```
 
 Each limit must be an integer from 1 to 64 (booleans are rejected). Configure
-capacity for every provider used, including QA and any configured review fallback.
+capacity for each coding and QA provider. Reviewer-only providers need no entry.
 Repository coding ownership still applies: concurrent coding tasks must belong
 to different repositories. Delivery updates and merges retain the existing
 exclusive lock, remote identity checks, current-base validation and acceptance
 gates. Workers gain no delivery permissions.
 
-A SQLite transaction reserves the stage and provider together. Waiting for a
+Coding and QA reserve stage and provider capacity together. Reviews on different jobs can run concurrently even when a legacy review limit is configured. Each job retains exclusive ownership of its own review claim. Waiting for a
 provider reserves neither. Claims retain job, attempt, candidate, invocation
 owner, monotonically increasing per-job generation, heartbeat and lease.
 Heartbeats renew every ten seconds with a sixty-second lease. Expiry fences
@@ -48,7 +47,7 @@ observation of withdrawn authority refuses admission rather than granting recove
    under separate durable invocations. No live provider or service is needed.
 2. With a temporary state database and the policy above, hold one fake QA worker
    and one fake Qwen reviewer. Attempt a second of each and a Codex worker;
-   confirm QA/Qwen bounds and independent coding progress. Inspect `list` and
+   confirm the second QA job waits, both reviewers run, and coding progresses. Inspect `list` and
    board progress for the specific wait reason, occupancy and configured limits.
 3. Restart the disposable coordinator while claims remain occupied. Advance an
    expired claim's clock in the fixture, and confirm no replacement is launched
@@ -65,4 +64,8 @@ QA, different-model source review, required GitHub checks and human approval rem
 separate gates. These instructions do not authorize live limit changes, service
 operations, recovery or resumption of paused jobs.
 
+Coding and QA release their own slot on local validation errors before dispatch or after a confirmed synchronous exit. An uncertain worker or interrupted remote QA request keeps its reservation.
+
 A terminal Antigravity error can release the owning review slot after the local and configured QA hosts both confirm the named review container has exited. An unreadable response, lost connection, or unavailable inventory leaves ownership intact for reconciliation. The failed verdict cannot authorize a merge.
+
+A blocked job with a completed executor can use operator reconciliation for its retained claim. Verify external worker completion first. The invocation token, reservation owner and candidate identity must still match. A coordinator process can remain alive after its executor thread finishes.

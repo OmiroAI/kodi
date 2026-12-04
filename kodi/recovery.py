@@ -43,6 +43,8 @@ def retry(store, job, action, candidate, operation, directory=None, recovery_inp
 
 
 def repair_rebase(config, store, job, checkout, base):
+    from .worker_lifecycle import worker_active
+    worker_active.set(False)
     """Keep the original and resolve only conflicted files in an isolated copy."""
     from .routing import conservative_config
     config=author_config(conservative_config(config),store,job['id'],recovery=True)
@@ -100,6 +102,8 @@ def repair_rebase(config, store, job, checkout, base):
 
 
 def repair_candidate(config, store, job, checkout, feedback):
+    from .worker_lifecycle import worker_active
+    worker_active.set(False)
     from .routing import conservative_config
     config=author_config(conservative_config(config),store,job['id'],recovery=True)
     number=store.reserve_recovery(job['id'],'base-repair',job['commit_sha'],2)
@@ -157,6 +161,8 @@ def checkout_identity(checkout):
 def reconcile_report(config, store, job, checkout, directory, author):
     """One durable, read-only report invocation; never an acceptance verdict."""
     from .failures import ReportFailure
+    from .worker_lifecycle import worker_active
+    worker_active.set(False)
     contract = store.delivery_contract(job['id'])
     if not contract:
         return author

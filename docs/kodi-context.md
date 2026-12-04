@@ -157,7 +157,7 @@ The backlog checklist alone proves no implementation.
 - Provider failures use allowlisted recovery diagnostics; unknown exceptions
   expose no raw response text in diagnostics or attempt records.
   Classification grants no unlimited retries or paid fallback.
-- Cross-process Qwen admission permits one in-flight request, releases completed
+- Cross-process Qwen admission permits one in-flight request per job, releases completed
   failures and retains uncertain interrupted reservations. Usage counts completed
   request tokens once, separating queue time from request latency (which excludes waiting for stage capacity).
 

@@ -271,7 +271,7 @@ class Coordinator:
         if urgent: text+='\nUrgent recovery: next eligible safe slot; dependency: '+str((urgent.get('dependency') or {}).get('job', 'ordinary slot contention'))
         if current['error']: text+='\nNeeds attention: '+current['error']
         if current['state'] not in ('done', 'cancelled'):
-            text+='\nCapacity: '+json.dumps({**capacity.status(self.store,job['id']), 'limits': getattr(self,'config',{}).get('capacity')})
+            text+='\nCapacity: '+json.dumps({**capacity.status(self.store,job['id'],getattr(self,'config',{})), 'limits': capacity.displayed_limits(getattr(self,'config',{}))})
         invocation = self.store.invocation_status(job['id'])
         if invocation:
             text+='\nInvocation: '+invocation['id']+'; '+invocation['stage']+'; '+invocation['status']
@@ -1606,8 +1606,7 @@ class Coordinator:
         for waiting in self.store.db.execute("SELECT * FROM jobs WHERE state='review_wait' ORDER BY id").fetchall():
             pending = delayed_review.latest(self.store, waiting['id'])
             if (pending and pending['status'] == 'waiting' and time.time() >= pending['next_retry_at']
-                    and not self.store.repository_blocker(waiting)
-                    and (self.config.get('capacity') or not self.store.db.execute("SELECT 1 FROM jobs WHERE state IN ('coding','qa','review','publishing','merge_updating','merge_pending')").fetchone())):
+                    and not self.store.repository_blocker(waiting)):
                 if getattr(self, '_control_cycle', False): self.dispatch(waiting, 'review_retry')
                 else: self.resume_review(waiting)
         ready_ids = None

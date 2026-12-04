@@ -175,7 +175,8 @@ class QAContextTests(unittest.TestCase):
                         c, 'refresh_source'), patch.object(c, 'move'), patch.object(
                         c, 'progress'), patch.object(c, 'notification'), patch.object(c, 'publish') as publish:
                     # The configured source check is read-only; no Git metadata is created.
-                    c.process(job)
+                    self.store.update(job['id'], state='coding')
+                    c.process(self.store.get(job['id']))
                 self.assertEqual(events, ['review', 'gate', 'gate'])
                 self.assertEqual(publish.call_count, int(approved))
                 self.assertEqual(self.store.get(job['id'])['state'],

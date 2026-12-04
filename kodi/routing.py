@@ -55,6 +55,8 @@ def validate(value):
 
 
 def decision(config, store, job, checkout, directory, invoke):
+    from .worker_lifecycle import worker_active
+    worker_active.set(False)
     value = settings(config)
     mode = value.get('mode', 'off')
     if mode == 'off':

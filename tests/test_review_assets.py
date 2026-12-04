@@ -220,7 +220,7 @@ class ReviewAssetTests(unittest.TestCase):
                 coordinator,'publish') as publish, patch('kodi.coordinator.run_worker',
                 side_effect=write_candidate) as worker, patch('kodi.coordinator.qa',
                 return_value={'passed':True}) as qa:
-            coordinator.process(job)
+            coordinator.process(coordinator.store.claim())
             publish.assert_not_called()
             worker.assert_called_once()  # Author only: unsupported review never launches.
         blocked=coordinator.store.get(job['id'])
