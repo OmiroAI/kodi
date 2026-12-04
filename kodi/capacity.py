@@ -5,7 +5,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from .store import StaleClaim
-from .failures import ReviewModelUnavailable
+from .failures import ReviewModelUnavailable, ReviewWorkerExited
 from .runner import QuotaExhausted
 
 
@@ -122,8 +122,8 @@ def admission(coordinator, job, stage, provider, expected_state=None):
             claim = store.db.execute('SELECT * FROM capacity_claims WHERE id=?', (token,)).fetchone()
             if claim['lease'] < time.time() or claim['snapshot'] != store.snapshot(job):
                 raise StaleClaim()
-    except (QuotaExhausted, ReviewModelUnavailable):
-        # The provider returned a terminal response before fallback dispatch.
+    except (QuotaExhausted, ReviewModelUnavailable, ReviewWorkerExited):
+        # The provider rejected dispatch or the runner verified terminal worker exit.
         completed = True
         raise
     finally:
