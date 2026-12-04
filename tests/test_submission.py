@@ -73,6 +73,19 @@ class SubmissionTests(unittest.TestCase):
         values.update(kwargs)
         return submit_pr(**values)
 
+    def test_submission_during_another_review_in_default_configuration(self):
+        other = self.c.store.enqueue('other', 'project', 'Independent PR', 'Review')['id']
+        self.c.store.update(other, state='review', branch='different')
+        self.assertEqual(self.submit()['state'], 'ci_pending')
+        self.assertEqual(self.c.store.get(other)['state'], 'review')
+
+    def test_configured_qa_admits_another_submission_during_coding(self):
+        self.c.config['capacity'] = {'stages': {'coding': 1, 'qa': 1}, 'providers': {'codex': 1, 'qa': 1}}
+        other = self.c.store.enqueue('other', 'other-project', 'Coding', 'Implement')['id']
+        self.c.store.update(other, state='coding')
+        self.assertEqual(self.submit()['state'], 'ci_pending')
+        self.qa.assert_called_once()
+
     def test_host_design_review_is_scoped_to_candidate_and_still_runs_qa(self):
         (self.workspace / 'Dockerfile').write_text('Reviewed guidance')
         git_at(self.workspace, 'add', 'Dockerfile')

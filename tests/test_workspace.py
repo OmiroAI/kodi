@@ -243,7 +243,7 @@ class WorkspaceTests(unittest.TestCase):
                     return edits if args[:3] == ('diff', '--cached', '--name-only') else ''
                 with patch('kodi.coordinator.subprocess.run'), patch('kodi.coordinator.git', side_effect=git_result) as git_mock, patch(
                         'kodi.coordinator.run_worker', return_value=(author, {}, 0)):
-                    coordinator.process(job)
+                    coordinator.process(coordinator.store.claim())
                 result = coordinator.store.get(job['id'])
                 self.assertEqual(result['state'], expected)
                 self.assertIsNone(result['commit_sha'])

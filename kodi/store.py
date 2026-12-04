@@ -358,7 +358,7 @@ class Store:
             raise ValueError('Invalid learning fairness bound')
         self.db.execute("BEGIN IMMEDIATE")
         try:
-            active = self.db.execute("SELECT 1 FROM jobs WHERE state IN ('coding','qa','review','publishing','merge_pending','merge_updating')").fetchone()
+            active = self.db.execute("SELECT 1 FROM jobs WHERE state IN ('coding','qa','publishing','merge_pending','merge_updating')").fetchone()
             if coding_limit is not None:
                 active = self.db.execute("SELECT COUNT(*) FROM jobs WHERE state='coding'").fetchone()[0] >= coding_limit
             if active and coding_limit is not None:
