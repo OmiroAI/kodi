@@ -64,3 +64,5 @@ Local/mocked checks are regression evidence only. Exact-commit independent offli
 QA, different-model source review, required GitHub checks and human approval remain
 separate gates. These instructions do not authorize live limit changes, service
 operations, recovery or resumption of paused jobs.
+
+A terminal Antigravity error can release the owning review slot after the local and configured QA hosts both confirm the named review container has exited. An unreadable response, lost connection, or unavailable inventory leaves ownership intact for reconciliation. The failed verdict cannot authorize a merge.

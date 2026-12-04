@@ -218,6 +218,11 @@ class CapacityTests(unittest.TestCase):
         def rejected(): raise ReviewModelUnavailable()
         with self.assertRaises(ReviewModelUnavailable): call(c, job, 'review', 'gemini', rejected)
         self.assertEqual(status(self.store, job)['occupied'], [])
+        from kodi.failures import ReviewWorkerExited
+        def exited(): raise ReviewWorkerExited()
+        with self.assertRaises(ReviewWorkerExited): call(c, job, 'review', 'gemini', exited)
+        self.assertEqual(status(self.store, job)['occupied'], [])
+        self.assertEqual(call(c,job,'review','gemini',lambda:'new review'),'new review')
         def uncertain(): raise RuntimeError('worker termination unknown')
         with self.assertRaises(RuntimeError): call(c, job, 'review', 'qwen', uncertain)
         self.assertEqual(len(status(self.store, job)['occupied']), 1)
