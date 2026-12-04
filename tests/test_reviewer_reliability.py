@@ -96,6 +96,9 @@ class AttemptTests(unittest.TestCase):
         from unittest.mock import patch
         c = Coordinator.__new__(Coordinator)
         c.store, c.config = self.store, {'antigravity_model': 'gemini-3.8-flash-low', 'review_context_max_chars': 6}
+        self.store.update(self.job, state='review')
+        c.config.update(repos={'project': {}}, capacity={
+            'stages': {'coding': 1, 'qa': 1, 'review': 1}, 'providers': {'antigravity': 1}})
         calls = []
         def worker(config, *args, **kwargs):
             calls.append(config['antigravity_model'])
