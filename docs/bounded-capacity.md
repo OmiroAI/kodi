@@ -33,7 +33,7 @@ not authorize a replacement. Claim history and per-job budgets remain intact.
 
 The existing CLI `list` output and Kandev progress descriptions include capacity
 occupancy, configured limits, uncertain leases and persisted wait durations.
-Board-backed work is checked against Ready before coding, and against its stage
+Accepted native jobs use ledger state and scope. External board work is checked against Ready before coding, and against its stage
 and original requirements before provider admission. Local pause/cancel changes
 invalidate invocation and capacity snapshots even if the original state is later
 restored. Remote board observations cannot be transactional with SQLite; a later

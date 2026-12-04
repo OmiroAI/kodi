@@ -17,7 +17,7 @@ from urllib.request import Request, urlopen
 
 from .delivery import DOCUMENTATION_RULE, context as delivery_context, rejection, author_contract
 from . import github, pr_review
-from .board import Board
+from .board import Board, permits_stage
 from .env import read_env
 from .notify import send
 from .policy import changed_paths_safe, validate_review
@@ -562,12 +562,8 @@ class Coordinator:
             qa_outcome, qa_data = self.store.candidate_qa(job['id'], sha)
             if qa_outcome != 'passed' or qa_data.get('invalidation') is True or qa_data.get('requirements_digest') != self.store.requirements_digest(job['id']):
                 raise RuntimeError('Valid exact-candidate QA required')
-            if current['board_id'] and self.config.get('board_backend') != 'native':
-                settings = self.config['board']
-                tasks = [t for t in self.board.tasks(settings) if t['id'] == current['board_id']]
-                if (len(tasks) != 1 or tasks[0].get('workflow_step_id') != settings['steps'].get('Review')
-                        or (tasks[0].get('description') or '').split('\n\n---\nKodi status:')[0] != current['requirements']):
-                    raise delayed_review.ReviewAuthorizationChanged('Authoritative review authorization changed')
+            if not permits_stage(self, current, 'Review'):
+                raise delayed_review.ReviewAuthorizationChanged('Authoritative review authorization changed')
         def reconcile():
             from .host_recovery import preview
             plan = preview(self, job['id'], 'review', waiting=True)
@@ -748,13 +744,8 @@ class Coordinator:
         job_id=job['id']; directory=Path(self.config['state_dir'])/'jobs'/str(job_id)
         checkout=directory/'checkout'; directory.mkdir(parents=True,exist_ok=True,mode=0o700)
         try:
-            if (self.config.get('board_backend') != 'native' and self.config.get('capacity')
-                    and job['board_id'] and self.config.get('board')):
-                settings = self.config['board']
-                tasks = [task for task in self.board.tasks(settings) if task['id'] == job['board_id']]
-                if (len(tasks) != 1 or tasks[0].get('workflow_step_id') != settings['steps']['Ready']
-                        or (tasks[0].get('description') or '').split('\n\n---\nKodi status:')[0] != job['requirements']):
-                    raise StaleClaim()
+            if self.config.get('capacity') and not permits_stage(self, job, 'Ready'):
+                raise StaleClaim()
             reasons=self.dependency_blockers(job)
             if reasons: raise RuntimeError('; '.join(reasons))
             repo=self.config['repos'].get(job['repo'])
@@ -1663,16 +1654,24 @@ class Coordinator:
                     and not self.store.repository_blocker(waiting)):
                 if getattr(self, '_control_cycle', False): self.dispatch(waiting, 'review_retry')
                 else: self.resume_review(waiting)
-        ready_ids = None
+        external_capacity = self.config.get('capacity') and self.config.get('board_backend') != 'native'
         ready_requirements = {}
-        if self.config.get('board') and (self.config.get('capacity') or self.store.db.execute(
+        if self.config.get('board') and (external_capacity or self.store.db.execute(
                 "SELECT 1 FROM jobs WHERE state='queued' AND board_id IS NOT NULL AND external_id LIKE 'learning:%'").fetchone()):
             ready_tasks = [task for task in self.board.tasks(self.config['board'])
                            if task.get('workflow_step_id') == self.config['board']['steps']['Ready']]
-            ready_ids = {task['id'] for task in ready_tasks}
             ready_requirements = {task['id']: (task.get('description') or '').split('\n\n---\nKodi status:')[0]
                                   for task in ready_tasks}
-        job=self.store.claim(eligible=lambda row: (not row['board_id'] or ready_ids is None or (row['board_id'] in ready_ids and (not row['external_id'].startswith('learning:') or ready_requirements[row['board_id']] == learning.tracking_requirements(row)))) and self.config['repos'].get(row['repo'],{}).get('enabled',True) is True and not learning.waiting_reason(self.config, row) and not self.dependency_blockers(row),
+        def eligible(row):
+            if row['board_id'] and self.config.get('board'):
+                if row['external_id'].startswith('learning:'):
+                    if ready_requirements.get(row['board_id']) != learning.tracking_requirements(row):
+                        return False
+                elif external_capacity and row['board_id'] not in ready_requirements:
+                    return False
+            return (self.config['repos'].get(row['repo'], {}).get('enabled', True) is True
+                    and not learning.waiting_reason(self.config, row) and not self.dependency_blockers(row))
+        job=self.store.claim(eligible=eligible,
             coding_limit=self.config['capacity']['stages']['coding'] if self.config.get('capacity') else None,
             learning_bound=learning.policy(self.config)[1])
         if job:

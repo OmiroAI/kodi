@@ -217,11 +217,13 @@ class CapacityTests(unittest.TestCase):
         from unittest.mock import Mock, patch
         from kodi.coordinator import Coordinator
         from kodi.capacity import call
-        config = {'state_dir': self.tmp.name, 'capacity': self.limits,
+        config = {'state_dir': self.tmp.name, 'capacity': self.limits, 'board_backend': 'native',
                   'repos': {'first': {}, 'second': {}}}
         c = Coordinator(config)
         self.addCleanup(c.store.db.close)
         jobs = [c.store.enqueue(n, n, n, 'Implement behavior') for n in ('first', 'second')]
+        for job in jobs:
+            c.store.update(job['id'], board_id='lagging-card-'+str(job['id']))
         for method in ('finish_prs', 'sync', 'finish_checks', 'request_reviews', 'maintain_merges'):
             setattr(c, method, Mock())
         c.dependency_blockers = Mock(return_value=[])
