@@ -51,6 +51,9 @@ class Store:
         CREATE TABLE IF NOT EXISTS evidence (
           id INTEGER PRIMARY KEY, job INTEGER NOT NULL, sha TEXT NOT NULL,
           kind TEXT NOT NULL, data TEXT NOT NULL, created TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS review_comments (
+          job INTEGER NOT NULL, sha TEXT NOT NULL, verdict TEXT NOT NULL,
+          next_try REAL NOT NULL DEFAULT 0, PRIMARY KEY(job,sha,verdict));
         CREATE TABLE IF NOT EXISTS usage (
           id INTEGER PRIMARY KEY, job INTEGER NOT NULL, provider TEXT NOT NULL,
           model TEXT NOT NULL, data TEXT NOT NULL, seconds REAL NOT NULL,
@@ -75,6 +78,8 @@ class Store:
         # Existing task jobs retain their derived branch name.
         with self.db:
             self.db.execute('BEGIN IMMEDIATE')
+            if 'attempts' not in {r[1] for r in self.db.execute('PRAGMA table_info(review_comments)')}:
+                self.db.execute('ALTER TABLE review_comments ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0')
             columns = {row[1] for row in self.db.execute('PRAGMA table_info(usage)')}
             for column in ('phase', 'outcome'):
                 if column not in columns:
@@ -464,6 +469,13 @@ class Store:
                     'provider': review.get('provider'), 'model': review.get('model'),
                     'reviewer_family': review.get('reviewer_family'), 'finding': finding})
         return findings
+
+    def previous_review(self, job):
+        row = self.db.execute("""SELECT sha,data FROM evidence WHERE job=? AND kind='review'
+            AND json_extract(data,'$.requirements_identity')=?
+            AND json_extract(data,'$.provider') IS NOT NULL ORDER BY id DESC LIMIT 1""",
+            (job,self.requirements_identity(job))).fetchone()
+        return (row['sha'],json.loads(row['data'])) if row else (None, {})
 
     def review_context(self, job, sha):
         # Supply findings, never a previous approval/summary to copy.

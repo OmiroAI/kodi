@@ -7,12 +7,16 @@ import subprocess
 import stat
 import tempfile
 import time
+import re
 from pathlib import Path
 
 
 from .failures import DeliveryFailure, ReviewModelUnavailable, ReviewWorkerExited, provider_failure
 from .review_routing import GEMINI_REVIEW_MODELS
 from .worker_lifecycle import worker_active
+
+
+SESSION_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
 class QuotaExhausted(DeliveryFailure):
@@ -193,7 +197,7 @@ def _run_worker(config, checkout, job_dir, prompt, role, provider, on_usage=None
 def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
                    output, evidence, directory_fd, on_usage=None, context_revision=None):
     from .workspace import context_text
-    if role != 'triage':
+    if role != 'triage' and not config.get('review_reference_in_prompt', False):
         prompt += context_text(checkout, revision=context_revision)
     # Dedicated auth directories contain only this provider's selected login.
     auth_dir = Path(config['state_dir'])/'auth'/provider
@@ -228,6 +232,11 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
                  '--disable-slash-commands','--dangerously-skip-permissions','--model',model,
                  '--print-timeout',str(config.get('worker_timeout',900))+'s',
                  '--json-schema',json.dumps(REVIEW_SCHEMA)]
+        session = config.get('review_session')
+        if isinstance(session,str) and SESSION_ID.fullmatch(session):
+            history = auth_dir/'.gemini/antigravity-cli/conversations'/(session+'.db')
+            if not history.is_symlink() and history.is_file():
+                command.extend(['--conversation', session])
     else:
         raise ValueError('Unknown coding harness')
     result_path = output/'result.json'
@@ -289,10 +298,13 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
             if on_usage: on_usage({'usage_unknown':True},time.monotonic()-started)
             raise RuntimeError('Worker result exceeds size limit')
         envelope=None
+        conversation=None
         try:
             for line in result.stdout.splitlines():
                 event=json.loads(line)
                 if not isinstance(event,dict): raise ValueError('Invalid stream event')
+                if event.get('event')=='init':
+                    conversation=event.get('conversation_id')
                 if event.get('event')=='result': envelope=event['result']
             if not isinstance(envelope,dict): raise ValueError('Missing result')
         except (ValueError,KeyError,TypeError):
@@ -326,6 +338,10 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
         value=envelope.get('structured_output')
         if not isinstance(value,dict):
             raise RuntimeError('Antigravity returned no structured review verdict')
+        usage=dict(usage)
+        usage.pop('review_session',None)
+        if isinstance(conversation,str) and SESSION_ID.fullmatch(conversation) and conversation == envelope.get('conversation_id'):
+            usage['review_session']=conversation
         return value,usage,time.monotonic()-started
     else:
         if len(result.stdout.encode('utf-8')) > RESULT_MAX_BYTES:

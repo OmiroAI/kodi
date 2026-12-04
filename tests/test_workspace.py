@@ -23,6 +23,10 @@ class WorkspaceTests(unittest.TestCase):
             config = {'repos': {'test': {'source': str(source), 'github_repo': 'Org/repo'}}}
             root = base/'workspace'
             sync(config, root)
+            from kodi.delivery import DOCUMENTATION_RULE
+            instructions=(root/'AGENTS.md').read_text()
+            self.assertIn(DOCUMENTATION_RULE,instructions)
+            self.assertIn('including code-only PRs',instructions)
             target = root/'repos/repo'
             git(target, 'switch', '-c', 'work')
             (target/'README.md').write_text('Uncommitted\n')
@@ -121,6 +125,7 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(context_text(root, missing_child), '')
 
     def test_checked_in_context_fits_byte_budget(self):
+        self.assertLessEqual((Path(__file__).resolve().parents[1]/'docs/architecture-map.md').stat().st_size,12000)
         root = Path(__file__).resolve().parents[1]
         self.assertLessEqual((root/'docs/kodi-context.md').stat().st_size, 12000)
         self.assertIn('Confirmed lessons', context_text(root))

@@ -3,7 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, MagicMock, patch
 
 from kodi.coordinator import Coordinator
 from kodi.runner import QuotaExhausted, quota_exhausted, run_worker
@@ -49,9 +49,10 @@ class ReviewerFallbackTests(unittest.TestCase):
         coordinator = Coordinator.__new__(Coordinator)
         coordinator.config = dict(reviewer='antigravity', reviewer_fallback='qwen', qwen_url='https://example.invalid/v1',
                                   qwen_model='Qwen3.5-397B-A17B', qwen_env='/private/qwen.env')
-        coordinator.store = Mock()
+        coordinator.store = MagicMock()
         coordinator.store.delivery_contract.return_value = None
         coordinator.store.qa_summary.return_value = dict(outcome='missing')
+        coordinator.store.previous_review.return_value = (None, {})
         coordinator.store.review_context.return_value = {"findings": []}
         coordinator.store.finding_blockers.return_value = []
         return coordinator

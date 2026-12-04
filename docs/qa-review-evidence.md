@@ -92,3 +92,40 @@ a semantic rejection blocks publication despite passing QA. The gate after
 review is intentional: removing it would weaken acceptance, not fix a circular
 dependency. These mocked verdicts verify ordering and prompt instructions, not
 live model compliance or independent acceptance.
+
+## Documentation accuracy
+
+On every review, compare the affected behavior, architecture, and ownership
+with the relevant documentation at the candidate revision, even for code-only
+PRs. State which guide or section you checked, or why the change has no
+documentation impact. Flag concrete stale or missing guidance with the code
+evidence. If needed documentation is unavailable, report the verification gap.
+
+## Review continuity
+
+Keep the repository's short workflow-to-code-and-tests index in
+`docs/architecture-map.md`. Kodi reads it from the candidate commit. The
+[Kodi architecture map](architecture-map.md) is an example.
+
+Follow-ups retain requirements-bound findings and exact-candidate QA. Kodi
+includes the previous candidate identity and a small intervening patch when
+available. The full PR diff remains authoritative. For Antigravity, a
+successful review records its conversation ID privately. Only a later review
+for the same job, PR, requirements, provider and model may explicitly reopen
+that session. Missing local history or a provider change uses a fresh session
+with the same handoff. Each candidate still needs its own validated verdict.
+
+## Review on GitHub
+
+For a registered GitHub repository, Kodi opens its coding job's draft PR after
+the candidate passes independent QA and before source review. Repairs update
+that draft. Workspace submissions use their existing PR. The host publisher
+posts the independent verdict as a GitHub comment review for the reviewed
+commit. A local rebase can instead receive a SHA-labelled conversation comment
+before the branch update. The comment reports affected source paths and finding
+categories. Detailed reviewer prose, private requirements and QA logs stay in
+Kodi. The bot's comment does not count as human approval.
+
+A persisted verdict queues comment delivery separately. Temporary GitHub failures retry the comment without reacquiring reviewer capacity or rerunning the source review.
+
+Comment transport uses its own lock. Transient failures get up to five delivery attempts; permanent failures leave a private diagnostic. Terminal jobs retire pending comments.

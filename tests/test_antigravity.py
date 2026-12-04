@@ -12,11 +12,16 @@ VERDICT={'approved':True,'criteria_met':True,'simple':True,'blocking_findings':[
 
 
 class AntigravityTests(unittest.TestCase):
-    def invoke(self, envelope, returncode=0, prompt='Review this diff', model='gemini-4-argon-high', raw=None):
+    def invoke(self, envelope, returncode=0, prompt='Review this diff', model='gemini-4-argon-high', raw=None, session=None, history=False):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory); checkout=root/'checkout'; checkout.mkdir(); (checkout/'.git').mkdir()
             config={'state_dir':directory,'proxy_dir':directory,'worker_image':'worker',
                     'antigravity_model':model}
+            config['review_session']=session
+            if history:
+                path=root/'auth/antigravity/.gemini/antigravity-cli/conversations'
+                path.mkdir(parents=True)
+                (path/(session+'.db')).touch()
             result=subprocess.CompletedProcess([],returncode,
                 stdout=raw if raw is not None else json.dumps({'event':'result','result':envelope})+'\n',stderr='')
             self.records=[]
@@ -44,6 +49,18 @@ class AntigravityTests(unittest.TestCase):
         self.assertNotIn('/var/run/docker.sock',' '.join(args))
         self.assertTrue(any('dst=/workspace,readonly' in arg for arg in args))
         self.assertEqual(args[args.index('--network')+1],'none')
+
+    def test_conversation_identity_and_missing_history(self):
+        key='12345678-abcd-0000-1000-123456789abc'
+        verdict=dict(status='SUCCESS',structured_output=VERDICT,conversation_id=key)
+        raw='\n'.join(json.dumps(x) for x in [dict(event='init',conversation_id=key),dict(event='result',result=verdict)])
+        for session,exists in [(key,True),(key,False),('invalid',False),(123,False)]:
+            _,usage,_=self.invoke(verdict,raw=raw,session=session,history=exists)
+            self.assertEqual('--conversation' in self.calls[0].args[0],exists)
+            self.assertEqual(usage['review_session'],key)
+            self.assertNotIn('review_session',self.records[0])
+        _,usage,_=self.invoke(verdict,raw=raw.replace(key,'invalid',1))
+        self.assertNotIn('review_session',usage)
 
     def test_terminal_error_releases_only_after_verified_worker_exit(self):
         from kodi.failures import ReviewWorkerExited
