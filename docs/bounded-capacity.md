@@ -67,3 +67,5 @@ operations, recovery or resumption of paused jobs.
 Coding and QA release their own slot on local validation errors before dispatch or after a confirmed synchronous exit. An uncertain worker or interrupted remote QA request keeps its reservation.
 
 A terminal Antigravity error can release the owning review slot after the local and configured QA hosts both confirm the named review container has exited. An unreadable response, lost connection, or unavailable inventory leaves ownership intact for reconciliation. The failed verdict cannot authorize a merge.
+
+A blocked job with a completed executor can use operator reconciliation for its retained claim. Verify external worker completion first. The invocation token, reservation owner and candidate identity must still match. A coordinator process can remain alive after its executor thread finishes.

@@ -233,7 +233,9 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
         result = subprocess.run(args+command,input=(json.dumps({'event':'user','message':{'content':prompt}})+'\n'
                    if provider=='antigravity' else prompt if provider=='codex' else None),
             text=True,capture_output=True,timeout=config.get('worker_timeout',900))
-        if result.returncode == 0:
+        # docker run propagates the container exit code. 125-127 and a
+        # signalled CLI may describe a launcher failure, so keep those uncertain.
+        if 0 <= result.returncode < 125:
             worker_active.set(False)
     except subprocess.TimeoutExpired as error:
         for filename, data in (('events.jsonl', error.stdout), ('stderr.log', error.stderr)):
