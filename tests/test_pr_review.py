@@ -112,6 +112,32 @@ class PrReviewTests(unittest.TestCase):
         self.assertFalse(self.c.store.db.execute('SELECT 1 FROM review_comments').fetchone())
         self.assertTrue(self.c.store.db.execute("SELECT 1 FROM evidence WHERE kind='review_comment_undelivered'").fetchone())
 
+    def test_fenced_job_cannot_publish_a_draft(self):
+        from kodi.store import StaleClaim
+        job=self.c.store.get(self.job)
+        self.c.store.update(self.job,state='discarded')
+        with patch('kodi.pr_review.github') as gh, self.assertRaises(StaleClaim):
+            pr_review.prepare(self.c,job,self.checkout,self.sha)
+        gh.publish.assert_not_called()
+        gh.refresh_pull.assert_not_called()
+
+    def test_outbox_and_verdict_commit_together(self):
+        import sqlite3
+        self.c.store.update(self.job,pr_url=self.url)
+        job=self.c.store.get(self.job)
+        verdict=dict(approved=True,criteria_met=True,simple=True,blocking_findings=[],summary='Checked')
+        self.c.store.db.execute("CREATE TRIGGER fail_outbox BEFORE INSERT ON review_comments BEGIN SELECT raise(ABORT,'fixture'); END")
+        with patch('kodi.coordinator.run_worker',return_value=(verdict,{},0)), patch.object(
+                self.c.store,'finding_blockers',return_value=['Earlier finding unresolved']):
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.c._review_provider(job,self.checkout,self.sha,'fixture','antigravity')
+            self.assertFalse(self.c.store.db.execute("SELECT 1 FROM evidence WHERE kind='review'").fetchone())
+            self.c.store.db.execute('DROP TRIGGER fail_outbox')
+            self.c._review_provider(job,self.checkout,self.sha,'fixture','antigravity')
+        queued=json.loads(self.c.store.db.execute('SELECT verdict FROM review_comments').fetchone()[0])
+        self.assertFalse(queued['approved'])
+        self.assertEqual(queued['resolution_blockers'],['Earlier finding unresolved'])
+
     def test_failed_qa_cannot_publish(self):
         self.c.store.evidence(self.job,self.sha,'qa',dict(sha=self.sha,passed=False))
         with patch('kodi.pr_review.github.publish') as publish, self.assertRaises(RuntimeError):
