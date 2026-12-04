@@ -92,3 +92,11 @@ a semantic rejection blocks publication despite passing QA. The gate after
 review is intentional: removing it would weaken acceptance, not fix a circular
 dependency. These mocked verdicts verify ordering and prompt instructions, not
 live model compliance or independent acceptance.
+
+## Documentation accuracy
+
+On every review, compare the affected behavior, architecture, and ownership
+with the relevant documentation at the candidate revision, even for code-only
+PRs. State which guide or section you checked, or why the change has no
+documentation impact. Flag concrete stale or missing guidance with the code
+evidence. If needed documentation is unavailable, report the verification gap.
