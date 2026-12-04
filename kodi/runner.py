@@ -6,12 +6,15 @@ import subprocess
 import stat
 import tempfile
 import time
-import uuid
+import re
 from pathlib import Path
 
 
 from .failures import DeliveryFailure, ReviewModelUnavailable, provider_failure
 from .review_routing import GEMINI_REVIEW_MODELS
+
+
+SESSION_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
 class QuotaExhausted(DeliveryFailure):
@@ -206,9 +209,9 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
                  '--print-timeout',str(config.get('worker_timeout',900))+'s',
                  '--json-schema',json.dumps(REVIEW_SCHEMA)]
         session = config.get('review_session')
-        if session and str(uuid.UUID(session)) == session:
+        if isinstance(session,str) and SESSION_ID.fullmatch(session):
             history = auth_dir/'.gemini/antigravity-cli/conversations'/(session+'.db')
-            if history.is_file():
+            if not history.is_symlink() and history.is_file():
                 command.extend(['--conversation', session])
     else:
         raise ValueError('Unknown coding harness')
@@ -301,12 +304,8 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
             raise RuntimeError('Antigravity returned no structured review verdict')
         usage=dict(usage)
         usage.pop('review_session',None)
-        if conversation and conversation == envelope.get('conversation_id'):
-            try:
-                if str(uuid.UUID(conversation)) == conversation:
-                    usage['review_session']=conversation
-            except (ValueError, TypeError, AttributeError):
-                pass
+        if isinstance(conversation,str) and SESSION_ID.fullmatch(conversation) and conversation == envelope.get('conversation_id'):
+            usage['review_session']=conversation
         return value,usage,time.monotonic()-started
     else:
         if len(result.stdout.encode('utf-8')) > RESULT_MAX_BYTES:

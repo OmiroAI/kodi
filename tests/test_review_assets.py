@@ -34,6 +34,21 @@ class ReviewAssetTests(unittest.TestCase):
         self.git('add','.'); self.git('commit','-m','candidate')
         return self.git('rev-parse','HEAD')
 
+    def test_exact_candidate_architecture_map_and_review_context(self):
+        from kodi.workspace import context_text
+        self.assertEqual(context_text(self.checkout,self.base,architecture_map=True),'')
+        docs=self.checkout/'docs'
+        docs.mkdir()
+        (docs/'architecture-map.md').write_text('Architecture navigation')
+        (docs/'kodi-context.md').write_text('Repository orientation')
+        sha=self.candidate(b'plain text')
+        for mode in ('compact','changed','qwen'):
+            _,context,_=review_material(self.checkout,self.base,sha,mode=mode)
+            self.assertIn('Architecture navigation',context)
+            self.assertIn('Repository orientation',context)
+        (docs/'architecture-map.md').write_text('Working copy')
+        self.assertIn('Architecture navigation',context_text(self.checkout,sha,architecture_map=True))
+
     def test_raw_without_nul_and_source_complete(self):
         sha=self.candidate(b'\xff\xfe\xfd\n')
         raw=subprocess.check_output(['git','diff',self.base,sha],cwd=self.checkout)
