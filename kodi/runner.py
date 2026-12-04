@@ -59,6 +59,11 @@ REVIEW_SCHEMA = {
 
 
 def git(checkout, *args):
+    # Candidate Git configuration cannot hide paths from policy or checkout checks.
+    if args[:1] == ('diff',):
+        args = ('diff','--ignore-submodules=none',*args[1:])
+    elif args[:1] == ('status',):
+        args = ('status','--ignore-submodules=none','--untracked-files=all',*args[1:])
     return subprocess.check_output(['git','-c','core.hooksPath=/dev/null',
                                     '-c','core.fsmonitor=false',*args],cwd=checkout,text=True).strip()
 
