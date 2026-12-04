@@ -48,7 +48,10 @@ class ReviewAssetTests(unittest.TestCase):
         nested = self.checkout/'vendor/package'
         subprocess.run(['git','clone','-q','--no-local',str(self.checkout),str(nested)],check=True)
         subprocess.run(['git','-C',str(nested),'checkout','-q','--detach',self.base],check=True)
+        from kodi.runner import git
+        self.assertIn('vendor/package',git(self.checkout,'diff','--name-only',self.base,sha))
         (nested/'source.py').write_text('dirty dependency')
+        self.assertIn('vendor/package',git(self.checkout,'status','--porcelain'))
         with self.assertRaisesRegex(RuntimeError, 'clean exact candidate'):
             review_material(self.checkout, self.base, sha, mode='compact')
 
