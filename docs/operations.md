@@ -793,8 +793,8 @@ promotion still requires exact source/test excerpts and all independent gates.
 
 ### Retired Gemini reviewer models
 
-The default Antigravity reviewer is Gemini 4 Neon (High). If the CLI explicitly
+The default Antigravity reviewer is Gemini 4 Neon (Medium). If the CLI explicitly
 rejects a pinned model before starting a review, Kodi tries Neon, Carbon and
-Hydrogen at High effort in order, skipping models already rejected for that
+Hydrogen at Medium effort in order, skipping models already rejected for that
 candidate. Each attempt records the model used. Exhausting the list reports
 a configuration failure. Operator-benchmarked routes keep their exact model.

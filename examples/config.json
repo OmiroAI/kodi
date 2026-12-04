@@ -17,7 +17,7 @@
   "qa_host": "qa@qa-host",
   "board_url": "http://127.0.0.1:38429",
   "reviewer": "antigravity",
-  "antigravity_model": "gemini-4-neon-high",
+  "antigravity_model": "gemini-4-neon-medium",
   "telegram_env": "/etc/omiro-dev/telegram.env",
   "default_repo": "project",
   "repos": {
