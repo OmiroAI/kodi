@@ -425,14 +425,18 @@ class Coordinator:
         if self.config.get('review_routing_enabled', False) is False:
             return self._review_selected(job, checkout, sha, author)
         base = git(checkout, 'merge-base', 'main', sha)
-        patch, _, assets = review_material(checkout, base, sha)
+        repo = self.config.get('repos', {}).get(job['repo'], {}) if 'repo' in job.keys() else {}
+        if self.config.get('provider_aware_review_context') is True:
+            patch, _, assets = review_material(checkout, base, sha, mode='compact',
+                                               diff_max_chars=repo.get('review_diff_max_chars',100000))
+        else:
+            patch, _, assets = review_material(checkout, base, sha)
         route = review_routing.select(self.config, patch, assets, sha)
         previous = self.store.db.execute(
             "SELECT data FROM evidence WHERE job=? AND sha=? AND kind='review_routing' ORDER BY id LIMIT 1",
             (job['id'], sha)).fetchone()
         if previous and json.loads(previous['data']) != route:
             raise RuntimeError('Review routing policy changed for candidate; explicit recovery required')
-        self.store.evidence(job['id'], sha, 'review_routing', route)
         original = self.config
         primary, fallback = route['primary'], route['fallback']
         self.config = dict(original, reviewer=primary['provider'], selected_review_route=route,
@@ -466,7 +470,11 @@ class Coordinator:
         provider=self.config.get('reviewer','antigravity')
         def assemble(target):
             mode=('compact' if target=='antigravity' else 'qwen' if target=='qwen' else 'changed') if provider_aware else 'changed'
-            diff,context,assets=review_material(checkout,base,sha,mode=mode,max_chars=limit)
+            options = {}
+            if mode == 'compact':
+                repo = self.config.get('repos', {}).get(job['repo'], {}) if 'repo' in job.keys() else {}
+                options['diff_max_chars'] = repo.get('review_diff_max_chars', 100000)
+            diff,context,assets=review_material(checkout,base,sha,mode=mode,max_chars=limit,**options)
             prompt=REVIEW_CONTRACT+delivery_context(contract)+'\n\nRequirements:\n'+job['requirements']+'\n\nAuthor report:\n'+json.dumps(author)+'\n\nDiff:\n'+diff
             prompt+=qa_block
             if ledger['findings']:
@@ -486,6 +494,9 @@ class Coordinator:
         prompt,assets=assemble(provider)
         if assets and provider=='qwen':
             raise RuntimeError('Asset review requires a tool-enabled reviewer; configure Gemini/Antigravity and retry the preserved job')
+        route = self.config.get('selected_review_route')
+        if route:
+            self.store.evidence(job['id'],sha,'review_routing',route)
         if ledger['findings']:
             pending = delayed_review.latest(self.store, job['id']) if getattr(self, '_review_guard', None) else None
             if not pending or pending['consumed'] == 1:
