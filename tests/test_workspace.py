@@ -125,6 +125,7 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(context_text(root, missing_child), '')
 
     def test_checked_in_context_fits_byte_budget(self):
+        self.assertLessEqual((Path(__file__).resolve().parents[1]/'docs/architecture-map.md').stat().st_size,12000)
         root = Path(__file__).resolve().parents[1]
         self.assertLessEqual((root/'docs/kodi-context.md').stat().st_size, 12000)
         self.assertIn('Confirmed lessons', context_text(root))

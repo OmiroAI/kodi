@@ -166,10 +166,12 @@ class RoutingTests(unittest.TestCase):
         for change, expected in [({}, 'saved'), ({'session_pr':'other'}, None),
                                  ({'model':'other'}, None), ({'provider':'qwen'}, None)]:
             with self.subTest(change=change), patch('kodi.coordinator.run_worker',
-                    return_value=(verdict,{},0)) as worker:
+                    return_value=(verdict,{'review_session':'recorded'},0)) as worker:
                 c.store.previous_review.return_value=('a'*40,dict(prior,**change))
                 c._review_provider(dict(id=1,pr_url='test-pr'),Path('/unused'),'b'*40,'scope','antigravity')
                 self.assertEqual(worker.call_args.args[0].get('review_session'), expected)
+                saved=next(x.args[3] for x in reversed(c.store.evidence.call_args_list) if x.args[2]=='review')
+                self.assertEqual((saved['session_id'],saved['session_pr']),('recorded','test-pr'))
 
     def test_failed_routed_invocation_records_bounded_failure(self):
         config = configuration()

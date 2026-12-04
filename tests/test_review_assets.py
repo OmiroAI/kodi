@@ -268,6 +268,9 @@ class ReviewAssetTests(unittest.TestCase):
 
     def test_compact_branch_and_independent_fallback_context(self):
         self.git('rm','image.raw')
+        (self.checkout/'docs').mkdir()
+        for name in ('architecture-map.md','kodi-context.md'):
+            (self.checkout/'docs'/name).write_text('Navigation for '+name)
         (self.checkout/'caller.py').write_text('from source import old\n'+'# unchanged dependency\n'*150)
         self.git('add','.'); self.git('commit','-m','prepare text baseline')
         self.git('branch','-f','main','HEAD')
@@ -283,7 +286,7 @@ class ReviewAssetTests(unittest.TestCase):
         self.git('add','.'); self.git('commit','-m','upstream only')
         self.git('checkout','candidate')
         compact,context,_=review_material(self.checkout,base,sha,mode='compact')
-        self.assertEqual(context,'')
+        self.assertIn('Navigation for architecture-map.md',context)
         self.assertIn('+first_repair = True',compact)
         self.assertIn('+second_repair = True',compact)
         self.assertNotIn('upstream_only',compact)
@@ -298,6 +301,7 @@ class ReviewAssetTests(unittest.TestCase):
         with patch.object(coordinator,'review_provider',side_effect=[QuotaExhausted(),{}]) as provider:
             coordinator.review(job,self.checkout,sha,{'test_steps':['Check both repairs']})
         primary,fallback=[c.args[3] for c in provider.call_args_list]
+        self.assertIn(context,primary)
         self.assertNotIn('File caller.py:',primary)
         self.assertIn(rich,fallback)
         self.assertIn('Check both repairs',primary)

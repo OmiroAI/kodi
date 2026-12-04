@@ -125,3 +125,5 @@ commit. A local rebase can instead receive a SHA-labelled conversation comment
 before the branch update. The comment reports affected source paths and finding
 categories. Detailed reviewer prose, private requirements and QA logs stay in
 Kodi. The bot's comment does not count as human approval.
+
+A persisted verdict queues comment delivery separately. Temporary GitHub failures retry the comment without reacquiring reviewer capacity or rerunning the source review.

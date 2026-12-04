@@ -34,6 +34,8 @@ class QAContextTests(unittest.TestCase):
         old_sha='a'*40
         new_sha='b'*40
         self.store.evidence(self.job['id'],old_sha,'review',dict(provider='gemini',blocking_findings=[]))
+        self.store.evidence(self.job['id'],new_sha,'review',dict(approved=False,invalidation=True))
+        self.assertEqual(self.store.previous_review(self.job['id'])[0],old_sha)
         other=self.store.enqueue('other','system','Other','Keep all requirements')
         self.assertEqual(self.store.previous_review(other['id']), (None,{}))
         c=Coordinator.__new__(Coordinator)

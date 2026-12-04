@@ -56,7 +56,14 @@ def comment(c, job, checkout, sha, verdict):
         # Post that result on the PR conversation only when its head is still ours.
         row = c.store.db.execute("SELECT data FROM evidence WHERE job=? AND kind='submission' ORDER BY id DESC LIMIT 1",
                                  (job['id'],)).fetchone()
-        if not row or json.loads(row['data']).get('head') != remote_sha:
+        if row:
+            known = json.loads(row['data']).get('head') == remote_sha
+        else:
+            # Older managed PRs retained the verified pre-rebase head in the merge intent.
+            intent = c.store.db.execute("SELECT data FROM evidence WHERE job=? AND kind='merge_maintenance' ORDER BY id DESC LIMIT 1",
+                                        (job['id'],)).fetchone()
+            known = intent and json.loads(intent['data']).get('expected_head') == remote_sha
+        if not known:
             raise RuntimeError('PR changed while the candidate was under review')
     findings = verdict.get('blocking_findings', [])
     passed = verdict['approved'] and not verdict.get('resolution_blockers')
