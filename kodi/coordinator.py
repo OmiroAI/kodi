@@ -161,8 +161,6 @@ class Coordinator:
         try:
             self._move(job, name)
             return True
-        except StaleClaim:
-            raise
         except Exception as error:
             self.tracking_error(job, 'move:'+name, error)
             return False
@@ -181,8 +179,6 @@ class Coordinator:
         try:
             self._progress(job)
             return True
-        except StaleClaim:
-            raise
         except Exception as error:
             self.tracking_error(job, 'progress', error)
             return False
@@ -193,8 +189,10 @@ class Coordinator:
             from .host_recovery import ensure_internal_tracking
             ensure_internal_tracking(self, current)
             current=self.store.get(job['id'])
+        if not current['board_id'] or getattr(self.board, 'native', False) is True:
+            return
         task = {}
-        if current['board_id'] and getattr(self, 'config', {}).get('board'):
+        if getattr(self, 'config', {}).get('board'):
             tasks = [t for t in Coordinator.tracking_tasks(self)
                      if t['id'] == current['board_id']]
             if len(tasks) != 1:
@@ -203,9 +201,6 @@ class Coordinator:
             if ((task.get('description') or '').split('\n\n---\nKodi status:')[0].rstrip()
                     != learning.tracking_requirements(current).rstrip()):
                 raise RuntimeError('Tracking requirements changed')
-        if not current['board_id']: return
-        if getattr(self.board, 'native', False) is True:
-            return  # Native views read the ledger directly, without status text projections.
         job=current
         rows=self.store.db.execute('SELECT provider,model,data,seconds FROM usage WHERE job=?',(job['id'],)).fetchall()
         totals=usage_summary(rows)
@@ -422,8 +417,6 @@ class Coordinator:
                       'review':'Review'}.get(current['state'], 'Review')
                 if step in self.config['board']['steps']:
                     self.move(current,step)
-            except StaleClaim:
-                raise
             except Exception as error:
                 self.tracking_error(job, 'reconcile', error)
 
