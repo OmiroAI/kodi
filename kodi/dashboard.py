@@ -117,7 +117,7 @@ class Dashboard:
             tasks = []
             for task in c.board.tasks(settings):
                 job = by_task.get(task['id'])
-                description = task.get('description', '').split('\n\n---\nKodi status:')[0]
+                description = job['requirements'] if job else task.get('description', '').split('\n\n---\nKodi status:')[0]
                 key = c.task_repository(task, description, settings)
                 owner = c.store.repository_blocker(job) if job and job['state'] == 'queued' else None
                 reasons = c.dependency_blockers(job) if job else blockers(key, self.config['repos'].get(key, {'enabled': False}), description)

@@ -4,6 +4,7 @@ import sqlite3
 import time
 import uuid
 from contextlib import contextmanager
+from .board import permits_stage
 from .worker_lifecycle import worker_active
 from .store import StaleClaim
 from .failures import ReviewModelUnavailable, ReviewWorkerExited
@@ -88,14 +89,10 @@ def admission(coordinator, job, stage, provider, expected_state=None):
         if (current['repo'] not in coordinator.config['repos']
                 or coordinator.config['repos'][current['repo']].get('enabled', True) is not True):
             raise StaleClaim()
-        if coordinator.config.get('capacity') and current['board_id'] and coordinator.config.get('board'):
-            settings = coordinator.config['board']
-            expected = {'coding': 'Coding', 'qa': 'QA', 'review': 'Review', 'validated': 'Review',
-                        'merge_updating': 'Human review', 'merge_pending': 'Human review',
-                        'human_review': 'Human review', 'blocked': 'Blocked'}[expected_state or stage]
-            tasks = [t for t in coordinator.board.tasks(settings) if t['id'] == current['board_id']]
-            if (len(tasks) != 1 or tasks[0].get('workflow_step_id') != settings['steps'].get(expected)
-                    or (tasks[0].get('description') or '').split('\n\n---\nKodi status:')[0] != current['requirements']):
+        if coordinator.config.get('capacity'):
+            expected = {'qa': 'QA', 'validated': 'Review', 'merge_updating': 'Human review', 'merge_pending': 'Human review',
+                        'human_review': 'Human review'}.get(expected_state or stage, (expected_state or stage).capitalize())
+            if not permits_stage(coordinator, current, expected):
                 raise StaleClaim()
         token = acquire(store, job, stage, provider, limits, owner, expected_state)
         if token:

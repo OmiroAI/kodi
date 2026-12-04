@@ -202,6 +202,12 @@ class NativeDashboardTests(unittest.TestCase):
         self.assertEqual(self.c.board.request('/tasks/'+task['id'])['description'], job['requirements'])
         self.assertNotIn('Kodi status:', self.c.board.request('/tasks/'+task['id'])['description'])
 
+    def test_accepted_scope_comes_from_job_when_card_lags(self):
+        task = self.draft()
+        job = self.track(task)
+        self.c.board.description(task['id'], 'Old card scope')
+        self.assertEqual(self.app.state()['tasks'][0]['description'], job['requirements'])
+
     def test_embedded_dashboard_is_opt_in_and_uses_coordinator_config(self):
         from kodi.dashboard import start_embedded
         with patch('kodi.dashboard.create_server') as create:

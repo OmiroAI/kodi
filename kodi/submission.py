@@ -199,7 +199,7 @@ def _submit(c, repo_key, workspace, pr_url, title, requirements, author, deliver
                     raise RuntimeError('Independent QA failed; inspect the preserved QA evidence')
                 current = c.store.get(job_id)
                 board = c.config.get('board')
-                if current['board_id'] and board:
+                if current['board_id'] and board and c.config.get('board_backend') != 'native':
                     task = next((t for t in c.board.tasks(board) if t['id'] == current['board_id']), None)
                     if not task or task.get('description', '').split('\n\n---\nKodi status:')[0] != current['requirements']:
                         raise RuntimeError('Tracked submission requirements changed during QA')

@@ -21,6 +21,36 @@ class CapacityTests(unittest.TestCase):
         self.store.update(row['id'], state=stage)
         return row['id']
 
+    def test_external_qa_admission_uses_configured_qa_step(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from kodi.capacity import admission
+        job = self.job('example', 'qa')
+        self.store.update(job, board_id='card')
+        board = Mock()
+        board.tasks.return_value = [dict(id='card', workflow_step_id='step', description='Implement behavior')]
+        config = {'repos': {'example': {}}, 'capacity': self.limits, 'board': {'steps': {'QA': 'step'}}}
+        coordinator = SimpleNamespace(store=self.store, config=config, board=board)
+        with admission(coordinator, job, 'qa', 'qa'):
+            self.assertEqual(len(status(self.store, job)['occupied']), 1)
+        config['board']['steps'].clear()
+        with self.assertRaises(StaleClaim), admission(coordinator, job, 'qa', 'qa'):
+            self.fail('Missing external board stage permitted dispatch')
+
+    def test_native_qa_admission_uses_job_even_when_card_lags(self):
+        from types import SimpleNamespace
+        from kodi.capacity import admission
+        job = self.job('demo', 'qa')
+        self.store.update(job, board_id='card')
+        config = {'capacity': self.limits, 'repos': {'demo': {}},
+                  'board_backend': 'native', 'board': {'steps': {'QA': 'qa'}}}
+        coordinator = SimpleNamespace(store=self.store, config=config)
+        with admission(coordinator, job, 'qa', 'qa'):
+            self.assertEqual(len(status(self.store, job)['occupied']), 1)
+        self.store.update(job, state='cancelled')
+        with self.assertRaises(StaleClaim), admission(coordinator, job, 'qa', 'qa'):
+            self.fail('Cancelled job dispatched')
+
     def test_coding_provider_wait_does_not_reserve_stage(self):
         self.limits['providers']['codex'] = 1
         first, second, other = [self.job(name, 'coding') for name in ('a', 'b', 'c')]
@@ -203,11 +233,13 @@ class CapacityTests(unittest.TestCase):
         from unittest.mock import Mock, patch
         from kodi.coordinator import Coordinator
         from kodi.capacity import call
-        config = {'state_dir': self.tmp.name, 'capacity': self.limits,
+        config = {'state_dir': self.tmp.name, 'capacity': self.limits, 'board_backend': 'native',
                   'repos': {'first': {}, 'second': {}}}
         c = Coordinator(config)
         self.addCleanup(c.store.db.close)
         jobs = [c.store.enqueue(n, n, n, 'Implement behavior') for n in ('first', 'second')]
+        for job in jobs:
+            c.store.update(job['id'], board_id='lagging-card-'+str(job['id']))
         for method in ('finish_prs', 'sync', 'finish_checks', 'request_reviews', 'maintain_merges'):
             setattr(c, method, Mock())
         c.dependency_blockers = Mock(return_value=[])
