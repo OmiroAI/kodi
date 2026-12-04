@@ -4,6 +4,9 @@ Opt in with `board_backend: "native"`; Kandev stays the default. The buildless
 Python/HTML/CSS/JS UI uses Kodi's ledger, scheduler and acceptance gates. Drafts,
 filters, blockers, evidence, capacity and usage are native views. Scope edits are audited; active work needs a follow-up.
 
+For accepted native tasks, worker admission reads the job stage and scope from the ledger.
+The card remains the input for unsubmitted drafts. Use job controls to pause or resume accepted work.
+
 ## Preview
 
 `python3 -m kodi.cli dashboard --demo` creates a disposable fictional ledger,

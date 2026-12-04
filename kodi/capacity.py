@@ -88,7 +88,8 @@ def admission(coordinator, job, stage, provider, expected_state=None):
         if (current['repo'] not in coordinator.config['repos']
                 or coordinator.config['repos'][current['repo']].get('enabled', True) is not True):
             raise StaleClaim()
-        if coordinator.config.get('capacity') and current['board_id'] and coordinator.config.get('board'):
+        if (coordinator.config.get('board_backend') != 'native' and coordinator.config.get('capacity')
+                and current['board_id'] and coordinator.config.get('board')):
             settings = coordinator.config['board']
             expected = {'coding': 'Coding', 'qa': 'QA', 'review': 'Review', 'validated': 'Review',
                         'merge_updating': 'Human review', 'merge_pending': 'Human review',

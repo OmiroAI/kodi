@@ -21,6 +21,20 @@ class CapacityTests(unittest.TestCase):
         self.store.update(row['id'], state=stage)
         return row['id']
 
+    def test_native_qa_admission_uses_job_even_when_card_lags(self):
+        from types import SimpleNamespace
+        from kodi.capacity import admission
+        job = self.job('demo', 'qa')
+        self.store.update(job, board_id='card')
+        config = {'capacity': self.limits, 'repos': {'demo': {}},
+                  'board_backend': 'native', 'board': {'steps': {'QA': 'qa'}}}
+        coordinator = SimpleNamespace(store=self.store, config=config)
+        with admission(coordinator, job, 'qa', 'qa'):
+            self.assertEqual(len(status(self.store, job)['occupied']), 1)
+        self.store.update(job, state='cancelled')
+        with self.assertRaises(StaleClaim), admission(coordinator, job, 'qa', 'qa'):
+            self.fail('Cancelled job dispatched')
+
     def test_coding_provider_wait_does_not_reserve_stage(self):
         self.limits['providers']['codex'] = 1
         first, second, other = [self.job(name, 'coding') for name in ('a', 'b', 'c')]

@@ -562,7 +562,7 @@ class Coordinator:
             qa_outcome, qa_data = self.store.candidate_qa(job['id'], sha)
             if qa_outcome != 'passed' or qa_data.get('invalidation') is True or qa_data.get('requirements_digest') != self.store.requirements_digest(job['id']):
                 raise RuntimeError('Valid exact-candidate QA required')
-            if current['board_id']:
+            if current['board_id'] and self.config.get('board_backend') != 'native':
                 settings = self.config['board']
                 tasks = [t for t in self.board.tasks(settings) if t['id'] == current['board_id']]
                 if (len(tasks) != 1 or tasks[0].get('workflow_step_id') != settings['steps'].get('Review')
@@ -748,7 +748,8 @@ class Coordinator:
         job_id=job['id']; directory=Path(self.config['state_dir'])/'jobs'/str(job_id)
         checkout=directory/'checkout'; directory.mkdir(parents=True,exist_ok=True,mode=0o700)
         try:
-            if self.config.get('capacity') and job['board_id'] and self.config.get('board'):
+            if (self.config.get('board_backend') != 'native' and self.config.get('capacity')
+                    and job['board_id'] and self.config.get('board')):
                 settings = self.config['board']
                 tasks = [task for task in self.board.tasks(settings) if task['id'] == job['board_id']]
                 if (len(tasks) != 1 or tasks[0].get('workflow_step_id') != settings['steps']['Ready']
