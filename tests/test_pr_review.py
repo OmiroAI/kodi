@@ -121,6 +121,15 @@ class PrReviewTests(unittest.TestCase):
         gh.publish.assert_not_called()
         gh.refresh_pull.assert_not_called()
 
+    def test_pending_pause_prevents_publication(self):
+        from kodi.job_control import Paused
+        self.c.store.evidence(self.job,self.sha,'pause_request',{'reference':'operator'})
+        with patch('kodi.pr_review.github') as gh, self.assertRaises(Paused):
+            pr_review.prepare(self.c,self.c.store.get(self.job),self.checkout,self.sha)
+        self.assertEqual(self.c.store.get(self.job)['state'],'paused')
+        gh.publish.assert_not_called()
+        gh.refresh_pull.assert_not_called()
+
     def test_outbox_and_verdict_commit_together(self):
         import sqlite3
         self.c.store.update(self.job,pr_url=self.url)
@@ -140,6 +149,6 @@ class PrReviewTests(unittest.TestCase):
 
     def test_failed_qa_cannot_publish(self):
         self.c.store.evidence(self.job,self.sha,'qa',dict(sha=self.sha,passed=False))
-        with patch('kodi.pr_review.github.publish') as publish, self.assertRaises(RuntimeError):
+        with patch('kodi.pr_review.github.authenticated',return_value=True), patch('kodi.pr_review.github.publish') as publish, self.assertRaisesRegex(RuntimeError,'passing QA'):
             pr_review.prepare(self.c,self.c.store.get(self.job),self.checkout,self.sha)
         publish.assert_not_called()
