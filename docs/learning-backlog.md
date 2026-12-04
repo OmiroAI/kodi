@@ -14,7 +14,7 @@ Consolidate with the existing substantive-learning ticket
 `234cc83c-86a1-4121-ac10-80606f6ae6e9` and issue #9 before implementation;
 retain their tracking identities rather than dispatch overlapping jobs. Coordinate
 finding acceptance with [reviewer reliability](backlog/reviewer-reliability.md)
-and [finding resolution](backlog-review-findings.md), and priority/recovery with
+and [finding resolution](finding-resolution.md), and priority/recovery with
 [delivery responsiveness](backlog-delivery-responsiveness.md),
 [stage capacity](proposals/bounded-stage-capacity.md) and
 [common recovery](recovery-backlog.md). This document consolidates requirements;

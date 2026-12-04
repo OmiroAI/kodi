@@ -2,13 +2,14 @@
 
 A reusable, operator-controlled development coordinator:
 
-GitHub issue → isolated implementation → independent offline QA → different-model
-review → pull request → GitHub CI → human approval → protected merge.
+Kodi accepts issues and existing pull requests. It runs isolated implementation when needed,
+collects independent QA and source review for the candidate commit, and checks CI
+and human approval before a protected merge. See the [architecture map](docs/architecture-map.md).
 
 Kodi works with an explicit repository catalog. Its runtime configuration,
 credentials, infrastructure inventory and application deployment integrations
-belong outside this repository. The coordinator code is MIT licensed; the
-[Kandev](https://github.com/kdlbs/kandev) dashboard is deployed separately under
+belong outside this repository. The coordinator code is MIT licensed; the optional
+[Kandev](https://github.com/kdlbs/kandev) backend is distributed separately under
 its own AGPL-3.0 license and is not vendored here.
 
 ## Capabilities
@@ -66,10 +67,9 @@ handling. Approval respects every existing QA, CI and repository merge gate.
 `python3 -m kodi.cli usage --summary` groups reported usage by provider.
 Optional [ticket clarification](docs/ticket-clarification.md) uses Luna through
 the Codex worker before coding, with same-task questions and answers through
-Telegram or KanDev. Existing submission controls remain in place.
+Telegram or the board. Existing submission controls remain in place.
 Use `usage --daily` for UTC daily totals and `usage --tasks` for task totals,
-coding attempts, completed review iterations and QA runs. Task descriptions in
-Kandev show the same provider totals and iteration counts. Missing
+coding attempts, completed review iterations and QA runs. Board task descriptions show the same provider totals and iteration counts. Missing
 counts remain unknown; subscription tokens are not converted into invented API
 charges.
 
