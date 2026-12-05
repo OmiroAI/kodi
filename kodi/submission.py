@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 
+from .failures import UnfinishedReservation
 from .delivery_lock import describe
 from . import github, capacity
 from .policy import changed_paths_safe
@@ -220,8 +221,9 @@ def _submit(c, repo_key, workspace, pr_url, title, requirements, author, deliver
         except WorkPending: pass
         finally: c._control_cycle = False
         return c.store.get(job_id)
-    except Exception:
-        c.store.update(job_id, state='blocked', error='Workspace PR validation failed; inspect preserved evidence and resubmit')
+    except Exception as exc:
+        reason = str(exc) if isinstance(exc, UnfinishedReservation) else 'Workspace PR validation failed; inspect preserved evidence and resubmit'
+        c.store.update(job_id, state='blocked', error=reason)
         try:
             github.submission_status(repo['github_repo'], pull['headRefOid'], pr_url, failed=True)
         except Exception:

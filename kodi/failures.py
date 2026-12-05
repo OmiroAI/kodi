@@ -34,6 +34,10 @@ SIGNALS = {'coding_budget_exhausted':'coding_budget', 'clarification_unavailable
            'review_model_unavailable': 'configuration', 'invalid_configuration': 'configuration'}
 
 
+class UnfinishedReservation(RuntimeError):
+    """A prior worker reserved the stage without recording its result."""
+
+
 class DeliveryFailure(RuntimeError):
     def __init__(self, signal='unknown', retry_after=None, *, reset_at=None):
         self.signal = signal if signal in SIGNALS else 'unknown'
@@ -95,7 +99,13 @@ def execute(store, job, stage, candidate, operation, recovery_inputs=None):
     generation = fingerprint(recovery_inputs)
     previous = latest(store, job, stage, candidate)
     if previous and not previous.get('completed') and previous.get('generation') == generation:
-        raise RuntimeError('Automatic recovery budget exhausted; relevant recovery required')  # Explicit recovery inputs, never a tick, unlock a failed invocation.
+        if previous.get('reservation'):
+            raise UnfinishedReservation(
+                f'The previous {stage} attempt has no recorded result. '
+                'Verify the worker has stopped and reconcile the reservation before retrying.')
+        if previous.get('retry_eligible') and previous.get('retry_count') == 2:
+            raise RuntimeError('Automatic recovery budget exhausted; relevant recovery required')
+        raise RuntimeError(f'The previous {stage} attempt failed. Inspect its failure before retrying.')
     count = 0
     started = time.time()
     while True:
