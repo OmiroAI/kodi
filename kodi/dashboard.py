@@ -16,6 +16,7 @@ from .delivery_lock import acquire, status as lock_status
 from .job_control import inspect as inspect_job, control
 from .native_board import STAGES
 from .readiness import blockers
+from .dashboard_quota import WeeklyQuota
 from .usage import usage_summary
 
 ASSETS = Path(__file__).with_name('dashboard_static')
@@ -102,6 +103,7 @@ class Dashboard:
         if config.get('board_backend') != 'native':
             raise ValueError('Enable the native board only after importing existing tasks')
         self.config, self.demo = config, demo
+        self.quota = WeeklyQuota(config, demo)
         # Initialize once, never by an unauthenticated HTTP request.
         with coordinator(config):
             pass
@@ -282,6 +284,8 @@ def handler(app, token):
             if not self.authorized():
                 return self.reply(401, {'error': 'Operator token required'})
             try:
+                if parsed.path == '/api/quota':
+                    return self.reply(200, app.quota.read())
                 if parsed.path == '/api/state':
                     return self.reply(200, app.state())
                 match = re.fullmatch(r'/api/jobs/(\d+)', parsed.path)

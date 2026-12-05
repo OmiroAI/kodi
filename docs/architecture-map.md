@@ -25,3 +25,8 @@
 - Workspace PR registration and validation live in `kodi/submission.py`; see
   [shared workspaces](shared-workspace.md) and `tests/test_submission.py`.
 - [Workflow simplification proposal](proposals/workflow-simplification.md)
+
+- The [dashboard quota cache](../kodi/dashboard_quota.py) reads weekly allowances
+  through the [provider CLI probe](../kodi/quota_probe.py). See the
+  [sidebar behavior](native-dashboard.md#weekly-quota) and
+  [quota tests](../tests/test_dashboard_quota.py).

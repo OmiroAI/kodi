@@ -138,3 +138,18 @@ textarea { min-height:180px; resize:vertical; }
 .completed { display:flex; align-items:center; gap:6px; margin:0; font-size:11px; }
 .filters input[type=checkbox] { width:auto; }
 .board-footer { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; color:var(--muted); font-size:11px; }
+
+.weekly-quota { margin:auto 12px 0; padding:14px 0; border-block:1px solid #496053; }
+.weekly-quota h2 { margin:0 0 7px; color:#dce9df; font-size:13px; }
+.weekly-quota dl,.weekly-quota dd { margin:0; }
+.weekly-quota dl div { display:flex; justify-content:space-between; align-items:baseline; gap:6px; }
+.weekly-quota dt,.weekly-quota dd { font-size:13px; }
+.weekly-quota dd { color:#f6faf7; font-weight:650; font-variant-numeric:tabular-nums; }
+.weekly-quota small { color:#b1c4b6; font-size:11px; }
+.weekly-quota:not([hidden]) + .sidebar-bottom { margin-top:0; }
+@media(max-width:760px) {
+  .sidebar:has(.weekly-quota:not([hidden])) { height:auto; min-height:61px; flex-wrap:wrap; gap:4px 12px; padding-block:7px; }
+  .weekly-quota:not([hidden]) { display:flex; flex-wrap:wrap; width:100%; align-items:baseline; gap:4px 12px; margin:0; padding:4px 0 0; border-bottom:0; }
+  .weekly-quota h2,.weekly-quota dt,.weekly-quota dd { font-size:12px; margin:0; }
+  .weekly-quota dl { display:flex; gap:12px; }
+}
