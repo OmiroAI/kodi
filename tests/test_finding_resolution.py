@@ -116,8 +116,12 @@ class FindingResolutionTests(unittest.TestCase):
             self.store.reserve_recovery(self.job, 'finding reconsideration', 'job', 3)
         self.store.db.close()
         self.store = Store(self.path)
+        for attempt in range(4, 11):
+            self.assertEqual(self.store.reserve_finding_reconsideration(self.job), attempt)
+        self.store.db.close()
+        self.store = Store(self.path)
         with self.assertRaisesRegex(RuntimeError, 'budget exhausted'):
-            self.store.reserve_recovery(self.job, 'finding reconsideration', 'job', 3)
+            self.store.reserve_finding_reconsideration(self.job)
         self.assertEqual(len(self.store.findings(self.job)), 1)
         self.store.update(self.job, requirements='Preserve data and report errors')
         self.assertFalse(self.store.gate(self.job, 'original'))
@@ -182,12 +186,12 @@ class FindingResolutionTests(unittest.TestCase):
         self.store.evidence(self.job, 'original', 'qa', {'passed': True, 'log': 'Regression passed'})
         with patch('kodi.coordinator.git', return_value='base'), patch(
                 'kodi.coordinator.review_material', return_value=('complete diff', 'source', [])):
-            for _ in range(3):
+            for _ in range(10):
                 with self.assertRaisesRegex(RuntimeError, 'no automatic provider routing'):
                     c.review(job, Path('/unused'), 'original', {})
             with self.assertRaisesRegex(RuntimeError, 'budget exhausted'):
                 c.review(job, Path('/unused'), 'original', {})
-        self.assertEqual(c.review_provider.call_count, 3)
+        self.assertEqual(c.review_provider.call_count, 10)
         prompt = c.review_provider.call_args.args[3]
         self.assertIn('independent_qa_facts', prompt)
         self.assertIn('Missing dependency', prompt)

@@ -7,7 +7,9 @@
   [role and scope regressions](../tests/test_coding_guidance.py).
 - Review dispatch and handoff: `kodi/coordinator.py`, `kodi/review_diff.py`, and
   `kodi/runner.py`. See [review evidence](qa-review-evidence.md) and
-  `tests/test_qa_review_context.py`.
+  `tests/test_qa_review_context.py`. The store tracks each job’s [finding
+  reconsiderations](finding-resolution.md), covered by
+  [finding resolution tests](../tests/test_finding_resolution.py).
 - Capacity and recovery: `kodi/capacity.py` owns reservations, `kodi/store.py`
   records invocation state, and `kodi/host_recovery.py` coordinates recovery.
   See [bounded capacity](bounded-capacity.md) and `tests/test_capacity.py`.
