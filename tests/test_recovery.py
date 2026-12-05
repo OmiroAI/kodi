@@ -37,6 +37,19 @@ class RetryTests(unittest.TestCase):
             sleep.assert_not_called()
             self.assertEqual(store.get(job['id'])['attempt'],0)
 
+    def test_interrupted_reservation_explains_why_replay_is_blocked(self):
+        from kodi.failures import UnfinishedReservation
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(Path(directory) / 'queue.sqlite')
+            self.addCleanup(store.db.close)
+            job = store.enqueue('1', 'test', 'Test', 'requirements')
+            def interrupt():
+                raise KeyboardInterrupt()
+            with self.assertRaises(KeyboardInterrupt):
+                retry(store, job['id'], 'qa', 'candidate', interrupt)
+            with self.assertRaisesRegex(UnfinishedReservation, 'qa attempt has no recorded result'):
+                retry(store, job['id'], 'qa', 'candidate', lambda: self.fail('unexpected replay'))
+
     def test_authentication_and_unknown_errors_are_not_transient(self):
         for message in ('401 token_expired','403 rate limit','refresh_token_reused',
                         'quota exceeded','billing unavailable','unknown failure'):

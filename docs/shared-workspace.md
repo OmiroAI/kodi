@@ -172,3 +172,5 @@ and the Telegram review request. Other protections on the same path still apply.
 If submission loses admission before QA or review can finish, check the job status.
 A stale submission with unchanged ownership and no outstanding capacity claim is
 marked blocked with the failed stage. Inspect it before resubmitting.
+
+If workspace submission reports that a previous stage has no recorded result, inspect the worker and its reservation before retrying. An interrupted reservation can block replay even on the first attempt.
