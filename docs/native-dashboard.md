@@ -47,6 +47,8 @@ independently verifying completion. Restored QA/review checkpoints require expli
 Resume. Interrupted coding/publication/base updates restore as Blocked for normal
 retained-candidate recovery. Acceptance and human approval gates remain unchanged.
 
+Once a discarded ticket’s worker and capacity have been released and its merge operations settled, another ticket can start in the same repository. Restore previously started work after the new owner releases the repository.
+
 Existing auto-merge requests are disabled and queued PRs removed before restoration.
 If remote cancellation cannot be verified, the ticket stays discarded with an
 explicit error; **Retry merge cancellation** retries verification. Already completed

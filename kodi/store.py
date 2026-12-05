@@ -313,6 +313,29 @@ class Store:
         except ValueError:
             return False
 
+    def has_coding_ownership(self, job):
+        if (job['attempt'] or job['commit_sha'] or job['pr_url']
+                or job['state'] in ('coding', 'qa', 'review', 'validated', 'publishing',
+                                    'ci_pending', 'ci_failed', 'human_review', 'merge_pending', 'merge_updating')
+                or self.db.execute("SELECT 1 FROM evidence WHERE job=? AND kind='coding_started'",
+                                   (job['id'],)).fetchone()):
+            return True
+        return any(event.get('identity', [None])[0] == 'coding'
+                   for event in self.timing.read(job['id'])['events'])
+
+    def discard_holds_repository(self, job):
+        if self.db.execute("SELECT 1 FROM capacity_claims WHERE job=? AND released IS NULL",
+                           (job['id'],)).fetchone() or self.delivery_ownership(job)['active']:
+            return True
+        checkpoint = self.db.execute("SELECT id,data FROM evidence WHERE job=? AND kind='discard_checkpoint' ORDER BY id DESC LIMIT 1",
+                                     (job['id'],)).fetchone()
+        if not checkpoint:
+            return True
+        if not job['pr_url']:
+            return json.loads(checkpoint['data'])['state'] in ('publishing', 'merge_pending', 'merge_updating')
+        return not self.db.execute("SELECT 1 FROM evidence WHERE job=? AND kind='discard_merge_settled' AND id>? AND sha=?",
+                                   (job['id'], checkpoint['id'], job['commit_sha'] or '')).fetchone()
+
     def repository_blocker(self, job):
         """Retained coding ownership, including legacy jobs and uncertain executors.
 
@@ -331,6 +354,10 @@ class Store:
                 (owner['id'], owner['id'])).fetchone()
             if running or uncertain:
                 return owner
+            if owner['state'] == 'discarded':
+                if self.discard_holds_repository(owner):
+                    return owner
+                continue
             if owner['state'] in ('done', 'cancelled'):
                 continue
             if owner['state'] == 'review_wait':
@@ -339,17 +366,8 @@ class Store:
                 if (pending and pending['status'] == 'waiting' and pending.get('reconciled')
                         and not self.db.execute("SELECT 1 FROM evidence WHERE job=? AND kind='merge_maintenance' AND id>COALESCE((SELECT MAX(id) FROM evidence WHERE job=? AND kind='merge_released'),0)", (owner['id'], owner['id'])).fetchone()):
                     continue
-            started = (owner['attempt'] > 0 or owner['commit_sha'] or owner['pr_url']
-                       or owner['state'] in ('coding', 'qa', 'review', 'validated',
-                           'publishing', 'ci_pending', 'ci_failed', 'human_review',
-                           'merge_pending', 'merge_updating')
-                       or self.db.execute("SELECT 1 FROM evidence WHERE job=? AND kind='coding_started'",
-                                          (owner['id'],)).fetchone())
-            if not started:
-                started = any(event.get('identity', [None])[0] == 'coding'
-                              for event in self.timing.read(owner['id'])['events'])
             from .job_control import recovery_may_pass
-            if started and not self.prerequisite_may_pass(owner, job) and not recovery_may_pass(self, owner, job):
+            if self.has_coding_ownership(owner) and not self.prerequisite_may_pass(owner, job) and not recovery_may_pass(self, owner, job):
                 return owner
         return None
 
