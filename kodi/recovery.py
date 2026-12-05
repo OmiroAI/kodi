@@ -3,7 +3,7 @@ import shutil
 import json
 import hashlib
 
-from .delivery import DOCUMENTATION_RULE, author_contract, context, report_fields, report_repair_eligible, rejection
+from .delivery import DOCUMENTATION_RULE, author_contract, coding_guidance, context, report_fields, report_repair_eligible, rejection
 import subprocess
 import time
 from pathlib import Path
@@ -231,5 +231,6 @@ def candidate_repair_prompt(contract, job, feedback):
     return ('Repair the rebased candidate using the independent findings below. '
         'Edit files only: no Git writes, deployment, publication, credentials, '
         'workflow, authentication, migration or permission changes. ' +
-        DOCUMENTATION_RULE + '\n' + author_contract(contract) + context(contract) + '\nRequirements:\n'+
+        DOCUMENTATION_RULE + '\n' + author_contract(contract) + context(contract) +
+        coding_guidance(contract, repair=True) + '\nRequirements:\n'+
         job['requirements']+'\nIndependent findings:\n'+feedback)

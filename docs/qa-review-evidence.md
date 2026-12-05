@@ -30,7 +30,12 @@ Manual verification in a disposable state database:
    pending. Source review may approve; publication/merge acceptance still needs
    its separate gates. Challenge a concrete untested failure path despite QA.
 
-Prompt-size measurement (characters, not tokens): for a synthetic 40-character
+When correctness depends on an interface, reviewers trace a concrete case through
+the caller, stored record or external response. Blocking findings identify the
+triggering condition, its observable consequence and the evidence. Reviewers use
+their existing role prompt and JSON verdict.
+
+Historical prompt-size measurement from the initial QA-context rollout: for a synthetic 40-character
 SHA with passing `system` QA and unknown remaining metadata, the QA block adds
 278 characters. The review contract increases from 460 to 1189 characters:
 1007 additional characters total in the assembled prompt. All additions count

@@ -78,6 +78,33 @@ def author_contract(contract=None):
             'For learning-only no-change use no_change=true, no_change_reason and acceptance_evidence=[].')
 
 
+TDD_SKILL_DIR = '/etc/codex/skills/tdd'
+
+
+def coding_guidance(contract, *, repair=False):
+    scope = contract['task_type'] if contract else 'IMPLEMENTATION'
+    measurement = ('\nFor a performance claim, verify both sides complete the same work correctly. '
+                   'Count errors, alternate comparable runs and report units and spread. '
+                   'Mark a difference within the observed variation inconclusive.')
+    if scope == 'BENCHMARK':
+        return measurement
+    if scope != 'IMPLEMENTATION':
+        return ''
+    guidance = (
+        '\nFor an explicit TDD or regression-test request, or a bug with a cheap local check, '
+        f'read and apply the bundled skill at {TDD_SKILL_DIR}/SKILL.md. '
+        'Use behavioral_evidence for the input, expected result and actual observation. '
+        'Identify checks you could not run. For a changed test, consider a plausible '
+        'wrong implementation the assertion would catch. For changes to retry or recovery '
+        'behavior, check repeated input and interruption at the affected write boundary.'
+    )
+    if repair:
+        guidance += (' For a confirmed defect, trace the failing case to the first incorrect decision. '
+                     'If earlier repairs failed under the same assumption, test that assumption '
+                     'before editing again.')
+    return guidance + measurement
+
+
 def report_fields(contract, author):
     """Allowlisted field diagnostics, never arbitrary worker text."""
     if not isinstance(author, dict):

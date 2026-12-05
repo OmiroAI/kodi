@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 
 
+from .delivery import TDD_SKILL_DIR
 from .failures import DeliveryFailure, ReviewModelUnavailable, ReviewWorkerExited, provider_failure
 from .review_routing import GEMINI_REVIEW_MODELS
 from .worker_lifecycle import worker_active
@@ -88,7 +89,7 @@ def review_workers_stopped(name, qa_host):
     return True
 
 
-def docker_args(config, name, checkout, auth_dir, output_dir, read_only=False):
+def docker_args(config, name, checkout, auth_dir, output_dir, read_only=False, *, coder_skill=False):
     args = ['docker','run','--rm','-i','--name',name,'--network','none',
             '--cpus','1.5','--memory','3g','--memory-swap','3g','--pids-limit','192',
             '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',
@@ -98,8 +99,11 @@ def docker_args(config, name, checkout, auth_dir, output_dir, read_only=False):
             '--mount',f'type=bind,src={checkout / ".git"},dst=/workspace/.git,readonly',
             '--mount',f'type=bind,src={auth_dir},dst=/home/worker',
             '--mount',f'type=bind,src={output_dir},dst=/output',
-            '--mount',f'type=bind,src={config["proxy_dir"]},dst=/run/kodi-proxy,readonly',
-            '-e','PYTHONDONTWRITEBYTECODE=1',config['worker_image']]
+            '--mount',f'type=bind,src={config["proxy_dir"]},dst=/run/kodi-proxy,readonly']
+    if coder_skill:
+        bundled = Path(__file__).resolve().parent / 'skills' / 'tdd'
+        args.extend(['--mount', f'type=bind,src={bundled},dst={TDD_SKILL_DIR},readonly'])
+    args.extend(['-e','PYTHONDONTWRITEBYTECODE=1',config['worker_image']])
     return args
 
 
@@ -203,7 +207,8 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
     auth_dir = Path(config['state_dir'])/'auth'/provider
     auth_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     name = 'kodi-'+role+'-'+job_dir.name
-    args = docker_args(config,name,checkout,auth_dir,output,role in ('review', 'triage', 'report'))
+    args = docker_args(config,name,checkout,auth_dir,output,role in ('review', 'triage', 'report'),
+                       coder_skill=role == 'author' and provider == 'codex' and context_revision is None)
     if provider=='codex':
         selection=config.get('codex_profile') or config.get('selected_coding_profile',{'profile':'legacy'})
         provenance=config.get('author_provenance')

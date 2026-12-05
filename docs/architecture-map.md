@@ -1,6 +1,10 @@
 # Kodi architecture map
 
 
+- Coding and repair guidance lives in [delivery](../kodi/delivery.py) and the
+  [runner](../kodi/runner.py) mounts the coder skill. See [coding skills and
+  evidence](coding-profiles.md#coding-skills-and-evidence) and the
+  [role and scope regressions](../tests/test_coding_guidance.py).
 - Review dispatch and handoff: `kodi/coordinator.py`, `kodi/review_diff.py`, and
   `kodi/runner.py`. See [review evidence](qa-review-evidence.md) and
   `tests/test_qa_review_context.py`.
