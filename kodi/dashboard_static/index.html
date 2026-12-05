@@ -17,6 +17,14 @@
         ><button class="nav" data-view="repos"><span>⌘</span> Repositories</button
         ><button class="nav" data-view="system"><span>◉</span> System health</button>
       </nav>
+      <section class="weekly-quota" aria-labelledby="quota-heading" hidden>
+        <h2 id="quota-heading">7-day quota remaining</h2>
+        <dl>
+          <div><dt>Coder</dt><dd id="quota-coder">…</dd></div>
+          <div><dt>Reviewer</dt><dd id="quota-reviewer">…</dd></div>
+        </dl>
+        <small id="quota-time"></small>
+      </section>
       <div class="sidebar-bottom">
         <div class="status-dot"></div>
         <span id="connection">Connecting</span><small>Operator workspace</small>

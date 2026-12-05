@@ -62,3 +62,20 @@ task never starts, a stale worker cannot advance, and uncertain execution preven
 restoration. Restore QA/review and explicitly Resume; verify the retained candidate
 and unchanged attempts. Simulate remote API failure and confirm the visible retry
 error and blocked restore, then retry with absent remote merge/queue requests.
+
+## Weekly quota
+
+The sidebar shows the percentage of the seven-day allowance remaining for the
+Codex coder and the configured primary Antigravity reviewer (shared Gemini weekly
+bucket). On narrow screens the figures appear beneath navigation. The dashboard
+requests them after the first authenticated board load. The eight-second board
+refresh does not recheck quotas. Reload the page for another reading. Tabs on the
+same dashboard server share a ten-minute cache, including unavailable readings.
+
+The authenticated `GET /api/quota` uses the configured worker image, the existing
+provider logins and the worker egress proxy. It reads Codex account rate limits
+and Antigravity’s built-in `/usage` command (CLI 1.1.11 or newer) without
+starting a model turn. The time shown is when the dashboard checked the providers.
+A missing weekly window, unavailable login, unsupported reviewer or failed lookup
+shows **Unavailable** for that role. The Stats view continues to report measured
+job activity independently. Demo mode uses fictional allowances.

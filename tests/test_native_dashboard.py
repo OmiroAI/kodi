@@ -159,6 +159,15 @@ class NativeDashboardTests(unittest.TestCase):
             urlopen(base+'/api/state')
         self.assertEqual(denied.exception.code, 401)
         denied.exception.close()
+        with patch.object(self.app.quota, 'read', return_value={'coder': 0, 'reviewer': None}) as read:
+            with self.assertRaises(HTTPError) as denied_quota:
+                urlopen(base+'/api/quota')
+            self.assertEqual(denied_quota.exception.code, 401)
+            denied_quota.exception.close()
+            read.assert_not_called()
+            with urlopen(Request(base+'/api/quota', headers={'X-Kodi-Token': token})) as response:
+                self.assertEqual(json.load(response), {'coder': 0, 'reviewer': None})
+            read.assert_called_once_with()
         with urlopen(Request(base+'/api/state', headers={'Authorization': 'Bearer '+token})) as response:
             self.assertEqual(response.status, 200)
             self.assertIn('frame-ancestors', response.headers['Content-Security-Policy'])

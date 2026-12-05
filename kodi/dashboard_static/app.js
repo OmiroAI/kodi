@@ -162,10 +162,33 @@ function renderSystem() {
     '</div>' +
     `<div class="panel"><div class="panel-heading"><h2>Delivery coordination</h2><span class="pill ${data.delivery_lock ? 'review' : 'done'}">${data.delivery_lock ? 'Owned' : 'Available'}</span></div><p>${esc(data.delivery_lock?.operation || 'The exclusive delivery slot is available. PR updates and merges remain serialized.')}</p><p class="form-note">Human approval, exact-commit independent QA, model review and required GitHub checks apply to every delivery.</p></div><div class="panel"><div class="panel-heading"><h2>Worker capacity</h2></div>${data.occupied.length ? '<table><thead><tr><th>Task</th><th>Stage</th><th>Provider</th></tr></thead><tbody>' + data.occupied.map((r) => `<tr><td>#${r.job}</td><td>${esc(r.stage)}</td><td>${esc(r.provider)}</td></tr>`).join('') + '</tbody></table>' : '<p>No occupied worker claims.</p>'}<p class="form-note">Repository and provider configuration is operator-managed. This view does not restart services or grant worker permissions.</p></div>`;
 }
+let quotaRequested = false;
+async function loadQuotaOnce() {
+  if (quotaRequested) return;
+  quotaRequested = true;
+  document.querySelector('.weekly-quota').hidden = false;
+  let data = {};
+  try {
+    data = await api('/api/quota');
+  } catch {
+    // Quota availability is independent of the board connection.
+  }
+  for (const role of ['coder', 'reviewer']) {
+    const value = data[role];
+    $('quota-' + role).textContent = Number.isFinite(value)
+      ? new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 }).format(value / 100)
+      : 'Unavailable';
+  }
+  if (data.checked_at) {
+    $('quota-time').textContent = 'Checked ' + new Date(data.checked_at).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+    $('quota-time').title = new Date(data.checked_at).toLocaleString();
+  }
+}
 async function loadState() {
   try {
     state.data = await api('/api/state');
     $('connection').textContent = 'Connected';
+    void loadQuotaOnce();
     $('demo-badge').hidden = !state.data.demo;
     ['repo-filter', 'stats-repo', 'ticket-repo'].forEach(repositoryOptions);
     renderBoard();
