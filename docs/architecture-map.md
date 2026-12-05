@@ -12,6 +12,8 @@
   [finding resolution tests](../tests/test_finding_resolution.py).
 - Capacity and recovery: `kodi/capacity.py` owns reservations, `kodi/store.py`
   records invocation state, and `kodi/host_recovery.py` coordinates recovery.
+  Discarded repository ownership is checked by the store and covered in
+  [discard tests](../tests/test_ticket_discard.py). See [discard and restore](native-dashboard.md#discard-and-restore).
   See [bounded capacity](bounded-capacity.md) and `tests/test_capacity.py`.
 
 - Draft publication and review-comment delivery: `kodi/pr_review.py`, verified by `tests/test_pr_review.py`. See [GitHub review delivery](qa-review-evidence.md#review-on-github).

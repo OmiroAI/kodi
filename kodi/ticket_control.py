@@ -90,6 +90,10 @@ def restore_job(store, job, saved):
     # In-flight stages and publication resume through explicit retained-candidate
     # recovery, never by replaying an interrupted mutation or resetting budgets.
     state = saved['state']
+    if state not in ('done', 'cancelled') and store.has_coding_ownership(dict(job, state=state)):
+        owner = store.repository_blocker(job)
+        if owner:
+            raise ValueError(f"Task {owner['id']} owns this repository. Restore after it releases ownership.")
     if state in ('qa', 'review'):
         store.evidence(job['id'], job['commit_sha'] or '', 'pause_checkpoint',
                        {'state': state, 'identity': identity(job)})

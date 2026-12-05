@@ -61,6 +61,8 @@ class TicketDiscardTests(unittest.TestCase):
                 self.assertEqual(after['state'], expected)
                 self.assertEqual(json.loads(self.c.store.db.execute("SELECT data FROM evidence WHERE job=? AND kind='retained_test'", (job['id'],)).fetchone()[0]), {'history':'retained'})
 
+                self.c.store.update(job['id'], state='done')  # Isolate each simulated lifecycle.
+
     def test_running_worker_is_fenced_and_restore_waits(self):
         task = self.draft()
         job = self.track(task, 'coding')
@@ -77,6 +79,45 @@ class TicketDiscardTests(unittest.TestCase):
             self.c.store.db.execute("UPDATE invocations SET status='stale' WHERE id=?", (token,))
         self.action(task, 'restore')
         self.assertEqual(self.c.store.get(job['id'])['state'], 'blocked')
+
+    def test_discard_releases_repository_after_worker_and_capacity_settle(self):
+        from kodi.capacity import acquire
+        task = self.draft()
+        owner = self.track(task, 'queued')
+        self.assertEqual(self.c.store.claim()['id'], owner['id'])
+        token = self.c.store.begin_invocation(owner['id'], 'coding', 'coding')
+        limits = {'stages': {'coding': 1}, 'providers': {'codex': 1}}
+        acquire(self.c.store, owner['id'], 'coding', 'codex', limits, token)
+        waiting = self.track(self.draft('Next task'), 'queued')
+        self.action(task, 'discard')
+        self.assertIsNone(self.c.store.claim())
+        with self.c.store.db:
+            self.c.store.db.execute("UPDATE invocations SET status='stale' WHERE id=?", (token,))
+        self.assertIsNone(self.c.store.claim())
+        with self.c.store.db:
+            self.c.store.db.execute("UPDATE capacity_claims SET released=1 WHERE owner=?", (token,))
+        self.assertEqual(self.c.store.claim()['id'], waiting['id'])
+        with self.assertRaisesRegex(ValueError, 'owns this repository'):
+            self.action(task, 'restore')
+        self.assertEqual(self.c.store.get(owner['id'])['state'], 'discarded')
+        self.c.store.update(waiting['id'], state='done')
+        self.action(task, 'restore')
+        self.assertEqual(self.c.store.get(owner['id'])['state'], 'blocked')
+
+    def test_discard_with_pr_waits_for_current_settlement_and_local_merge_release(self):
+        task = self.draft()
+        owner = self.track(task, 'human_review')
+        self.c.store.update(owner['id'], pr_url='https://github.com/ExampleOrg/project/pull/1')
+        self.c.store.evidence(owner['id'], '', 'discard_merge_settled', {})
+        waiting = self.track(self.draft('Next task'), 'queued')
+        with patch('kodi.ticket_control.settle_merge'):
+            self.action(task, 'discard')
+        self.assertIsNone(self.c.store.claim())
+        self.c.store.evidence(owner['id'], '', 'merge_maintenance', {})
+        self.c.store.evidence(owner['id'], '', 'discard_merge_settled', {})
+        self.assertIsNone(self.c.store.claim())
+        self.c.store.evidence(owner['id'], '', 'merge_released', {})
+        self.assertEqual(self.c.store.claim()['id'], waiting['id'])
 
     def test_ready_draft_is_not_dispatched_while_discarded(self):
         task = self.draft()
