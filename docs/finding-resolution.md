@@ -20,8 +20,9 @@ can resolve only findings originally classified with `category: metadata`.
 Source/test claims require independent source review; strings alone are not proof
 of technical correctness. Exact-candidate independent QA remains a separate gate.
 
-Three finding reconsideration invocations are reserved persistently per job,
-including attempts that fail. Restart, candidate changes and requirement edits do
+Each job can reserve up to ten finding reconsiderations, including attempts that
+fail. An existing job that used all three attempts under the previous limit
+has seven remaining when independent review next runs. Restart, candidate changes and requirement edits do
 not replenish this budget. Findings disable automatic quota fallback. Exhaustion
 requires operator inspection; it does not authorize rerouting or resuming jobs.
 

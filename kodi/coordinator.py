@@ -525,7 +525,7 @@ class Coordinator:
         if ledger['findings']:
             pending = delayed_review.latest(self.store, job['id']) if getattr(self, '_review_guard', None) else None
             if not pending or pending['consumed'] == 1:
-                self.store.reserve_recovery(job['id'],'finding reconsideration','job',3)
+                self.store.reserve_finding_reconsideration(job['id'])
         try:
             return self.review_provider(job, checkout, sha, prompt, provider)
         except QuotaExhausted:

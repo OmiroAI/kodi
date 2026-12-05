@@ -640,6 +640,9 @@ class Store:
             self.db.execute("INSERT OR REPLACE INTO notifications(event,delivered) VALUES (?,1)",(event,))
         return True
 
+    def reserve_finding_reconsideration(self, job):
+        return self.reserve_recovery(job, "finding reconsideration", "job", 10)
+
     def reserve_recovery(self, job, action, candidate, limit):
         """Reserve before work so a restart cannot replenish the recovery budget."""
         with self.write(job):
