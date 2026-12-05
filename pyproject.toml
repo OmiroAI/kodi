@@ -14,3 +14,6 @@ kodi = "kodi.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["kodi*"]
+
+[tool.setuptools.package-data]
+kodi = ["skills/tdd/SKILL.md", "skills/tdd/LICENSE", "skills/tdd/agents/openai.yaml"]

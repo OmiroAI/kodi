@@ -57,6 +57,24 @@ Host CLI verification does not establish the version or account capabilities of
 the separately installed worker image. Runtime version probing records that
 image's version rather than assuming the host version.
 
+## Coding skills and evidence
+
+The coordinator supplies the [pstack TDD skill](https://github.com/backnotprop/pstack/tree/29cb34f1c58718080449719d3d2a120f5248b6aa/skills/tdd)
+from its installed package. The runner mounts the bundled directory read-only at
+`/etc/codex/skills/tdd` for the Codex author during coding and candidate repair.
+The upstream license and explicit-invocation policy accompany the skill.
+The implementation prompt tells the coder to read it for explicit TDD or
+regression-test requests and for bugs with a cheap local reproduction. The coder
+reports the observed results, including unavailable checks, in the existing JSON
+report. Conflict-only workers stay scoped to their assigned paths.
+
+For implementation tasks, authors consider which observable defect a changed
+test would catch. Retry-sensitive changes call for replay and interrupted-write
+checks. During a repair the coder traces the first wrong decision and tests
+assumptions shared by unsuccessful attempts. For performance claims in implementation or benchmark deliveries, the author
+compares equivalent completed work, counts errors and reports run-to-run variation.
+The [source reviewer](qa-review-evidence.md) receives separate instructions.
+
 ## Sandbox smoke test
 
 1. Use a disposable checkout and private state with the normal isolated worker
