@@ -90,6 +90,15 @@ class AttemptTests(unittest.TestCase):
         self.assertEqual(records[2]['parent'], records[0]['token'])
         self.assertNotIn('private response', str(records))
 
+    def test_completed_verdict_allows_independent_finding_reconsideration(self):
+        from kodi.review_attempts import execute
+        calls = []
+        def check(ledger, clarification):
+            calls.append(clarification)
+        for model in ('initial', 'independent'):
+            execute(self.store, self.job, 'sha', 'antigravity', model, check)
+        self.assertEqual(calls, [False, False])
+
     def test_interrupted_clarification_never_replaced(self):
         from kodi.review_attempts import execute
         def interrupted(*args):

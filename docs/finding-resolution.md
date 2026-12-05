@@ -14,6 +14,7 @@ A resolving reviewer must differ from the author family and original reviewer
 model. Both the original and resolving reviews must name nonblank reviewer family,
 provider and model identities; the resolving review must also name its author
 family. Unknown legacy identities cannot establish independence.
+A completed verdict ends its clarification. A subsequent independent review may use another model on the same commit. The original model remains pinned while clarifying an invalid verdict.
 Missing reviewer identities, evidence, conflicting entries, confirmed defects
 and unresolved disputes block acceptance. A repair requires a new SHA. Stale metadata
 can resolve only findings originally classified with `category: metadata`.

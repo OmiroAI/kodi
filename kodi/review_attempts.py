@@ -15,23 +15,24 @@ def execute(store, job, sha, provider, model, operation):
             finished = {r['token'] for r in records if r['status'] != 'claimed'}
             if any(r['token'] not in finished for r in claims):
                 raise RuntimeError('Interrupted review requires reconciliation')
-            verdict_tokens = {r['token'] for r in records if r['status'] in ('invalid', 'complete')}
-            same = [r for r in claims if r['provider'] == provider and r['token'] in verdict_tokens]
+            last_verdict = next((r for r in reversed(records)
+                                 if r['provider'] == provider and r['status'] in ('invalid', 'complete')), None)
+            clarification = last_verdict is not None and last_verdict['status'] == 'invalid'
             invalid = [r for r in records if r['status'] == 'invalid' and r['provider'] == provider]
             if len(invalid) >= 2:
                 raise RuntimeError('Verdict clarification budget exhausted')
-            if same and same[-1]['model'] != model:
+            if clarification and last_verdict['model'] != model:
                 raise RuntimeError('Verdict clarification cannot change reviewer model')
             parent = claims[-1]['token'] if claims else None
             record = dict(token=uuid.uuid4().hex, parent=parent, provider=provider,
-                          model=model, status='claimed', purpose='clarification' if same else 'primary')
+                          model=model, status='claimed', purpose='clarification' if clarification else 'primary')
             store.evidence(job, sha, 'review_verdict_attempt', record)
         usage_start = store.db.execute('SELECT COALESCE(MAX(id),0) FROM usage WHERE job=?', (job,)).fetchone()[0]
         def finish(status):
             usage_ids = [r[0] for r in store.db.execute('SELECT id FROM usage WHERE job=? AND id>? ORDER BY id', (job, usage_start))]
             store.evidence(job, sha, 'review_verdict_attempt', dict(record, status=status, usage_ids=usage_ids))
         try:
-            result = operation(store.review_context(job, sha), bool(same))
+            result = operation(store.review_context(job, sha), clarification)
         except ReviewModelUnavailable:
             finish('model_unavailable')
             raise
