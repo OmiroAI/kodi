@@ -6,6 +6,7 @@ import json
 import secrets
 from pathlib import Path
 
+from .model_options import author_provider, recorded_author
 from .clarification_worker import options, run_clarifier
 from .notify import TelegramAPI
 from .failures import DeliveryFailure
@@ -98,6 +99,8 @@ class Intake:
                 'checkout_branch':git(checkout,'symbolic-ref','--short','HEAD')}
 
     def coding_question(self, job, value, feedback='', route=None, substantive_failure=False):
+        if author_provider(self.config, job) == 'qwen' or recorded_author(self.store,job) == 'qwen':
+            raise DeliveryFailure('clarification_unavailable')
         value=validate_coding_question(value)
         if not options(self.config) or not job['board_id']:
             raise DeliveryFailure('clarification_unavailable')
@@ -180,6 +183,7 @@ class Intake:
             self._begin(job)
 
     def _begin(self,job):
+        if author_provider(self.config,job) == 'qwen':return
         if not options(self.config):return
         text='Original title: '+job['title']+'\n\nOriginal request:\n'+job['requirements']
         with self.store.db:
@@ -277,6 +281,8 @@ class Intake:
             return
         directory=Path(self.config['state_dir'])/'intake'/str(job['id'])/str(row['revision'])
         try:
+            if author_provider(self.config,job) == 'qwen' or recorded_author(self.store,job) == 'qwen':
+                raise ValueError('Cloud clarification disabled for local coding')
             settings=options(self.config)
             source=Path(self.config['repos'][job['repo']]['source'])
             sha=git(source,'rev-parse','HEAD')

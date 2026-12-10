@@ -46,3 +46,36 @@ uncertainty rather than inferring model performance from names. Use these result
 to evaluate the initial rules. Live model calls are never unit-test dependencies.
 Independent exact-commit QA, different-model review, required GitHub checks and
 human approval for this change remain pending operator acceptance.
+
+## Repository author selection
+
+In the private operator catalog, set a repository's `coding_provider` to
+`antigravity` to author changes with the configured `antigravity_model`.
+Kodi records the author provider before coding and sends Gemini-authored work
+to a read-only Codex reviewer. Omitting the setting keeps Codex authoring.
+Author retries, report repairs and base-conflict repairs use the same provider.
+If capacity limits are enabled, include the chosen coding provider in
+`capacity.providers`. Codex profile triage applies only to Codex authors.
+
+A repository with boolean `superprivate: true` always uses local Qwen.
+Set `local_qwen_model` to the exact served Qwen 4 model identifier and
+`local_qwen_socket` to an absolute Unix socket path on the Docker host.
+The operator supplies a dedicated bridge to the local inference service.
+It must expose only that service's OpenAI-compatible Responses API under
+`/v1`, with streaming and tool calls. Keep authentication on the bridge.
+Do not use a general-purpose proxy or an upstream with cloud fallback.
+The worker runs the Codex CLI as a client in a network-isolated container
+with a fresh home and only the selected inference socket. Repository content
+is excluded from cloud intake and triage. If essential input is missing,
+resolve the blocked job manually.
+
+Private review requires a separate locally served model. Configure
+`local_review_socket`, `local_review_model` and the served model's actual
+`local_review_family` (`llama`, `mistral` or `gemma`). Until an independent
+local reviewer is configured, review blocks. Imported private submissions
+without recorded local authorship also block. The privacy setting governs
+model access. Kodi's existing board, Git hosting and offline QA still apply.
+
+Repository policy and retained author identity live in `kodi/model_options.py`.
+Worker isolation is implemented in `kodi/runner.py` and covered by
+`tests/test_model_options.py`.
