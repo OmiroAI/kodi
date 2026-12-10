@@ -1,12 +1,12 @@
 # Simplifying Kodi delivery
 
-Proposal against the current native and Kandev implementations.
+Design notes on the native board, external board compatibility and coordinator delivery.
 
 ## Make task state authoritative in one place
 
 Native worker admission now uses the accepted job's state and scope. The
 dashboard reads accepted scope from the ledger, and drafts remain editable.
-Learning proposals retain their explicit readiness check. External Kandev
+Learning proposals retain their explicit readiness check. External board
 installations still authorize stages against the external card. See
 `board.permits_stage`, `capacity.admission` and `tests/test_capacity.py`.
 

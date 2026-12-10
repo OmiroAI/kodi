@@ -31,7 +31,7 @@ result. Explicit quota exhaustion releases capacity for the existing configured
 fallback. Other exceptions retain uncertain ownership for inspection; they do
 not authorize a replacement. Claim history and per-job budgets remain intact.
 
-The existing CLI `list` output and Kandev progress descriptions include capacity
+The existing CLI `list` output and board progress descriptions include capacity
 occupancy, configured limits, uncertain leases and persisted wait durations.
 Accepted native jobs use ledger state and scope. External board work is checked against Ready before coding, and against its stage
 and original requirements before provider admission. Local pause/cancel changes

@@ -1,5 +1,7 @@
 # Classify delivery failures before retrying
 
+> Historical design brief. See the [current implementation guide](../failure-verification.md) for shipped behavior.
+
 Repo: system
 Status: Backlog — planning only; not scheduled or Ready.
 

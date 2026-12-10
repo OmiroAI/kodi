@@ -1,5 +1,7 @@
 # Separate repository onboarding from feature delivery
 
+> Historical design brief. See the [current implementation guide](../shared-workspace.md#onboarding) for shipped behavior.
+
 Repo: system
 Status: Backlog — planning only; implementation requires explicit prioritization.
 

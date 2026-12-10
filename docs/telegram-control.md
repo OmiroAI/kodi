@@ -17,6 +17,7 @@ coordinator process; there is no new agent framework, web server or public port.
   commit and **Approve** button. Ready notifications also include this button.
 - Use `/approve project 42` to approve the current verified commit directly.
   Repository aliases accept both catalog keys and GitHub repository names.
+- Reply to a clarification message to answer on the same ticket when [ticket clarification](ticket-clarification.md) is enabled.
 - `/help` shows the available commands.
 
 Confirming a ticket creates a GitHub issue and adds `kodi:ready`, using the

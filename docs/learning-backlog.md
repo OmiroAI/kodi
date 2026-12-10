@@ -1,5 +1,7 @@
 # Backlog proposal: promote only verified, repository-specific lessons
 
+> Historical design brief. See the [current implementation guide](learning-runtime-verification.md) for shipped behavior.
+
 Repo: system
 Status: Backlog draft; planning only, not execution authorization.
 

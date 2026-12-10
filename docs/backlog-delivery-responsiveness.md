@@ -1,5 +1,7 @@
 # Keep Kodi responsive and limit delivery lock scope
 
+> Historical design brief. See the [current implementation guide](responsive-coordination.md) for shipped behavior.
+
 Repo: system
 Status: Backlog — planning only; not scheduled or Ready.
 

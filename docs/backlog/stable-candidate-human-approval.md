@@ -1,5 +1,7 @@
 # Request human approval only after the candidate is stable
 
+> Historical design brief. See the [current implementation guide](../operations.md#observe-recover-and-approve) for shipped behavior.
+
 Repo: system
 Status: Backlog — planning only; not scheduled or Ready.
 

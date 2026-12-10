@@ -1,4 +1,4 @@
-# Omiro development system
+# Working on Kodi
 
 Use the smallest clear change that satisfies the task. Preserve the fixed
 capability boundaries: coding/review workers cannot merge, publish, deploy, access production,
@@ -10,7 +10,11 @@ exact-commit independent QA, different-model review and required GitHub checks.
 It must serialize updates/merges, revalidate newer bases and never bypass
 protection, self-approve, or deploy to production.
 
-Keep the coordinator deterministic. Extend the existing native dashboard for operator UI. Preserve the Kandev adapter for configured installations.
+Keep the coordinator deterministic. Extend the native dashboard for operator UI
+and preserve its existing ledger and admission rules. See the
+[architecture map](docs/architecture-map.md) for workflow owners and focused tests.
+Keep provider selection in trusted configuration. Superprivate planning, coding,
+repairs and model review must use the local inference boundary.
 Do not add another agent framework, web dashboard, Kubernetes or microservices.
 Every ready PR needs exact-commit independent QA, a different-model review,
 manual testing instructions, passing GitHub checks and human merge approval.
@@ -38,6 +42,8 @@ Keep runtime behavior configurable and retain the existing capability boundaries
 
 Run `python3 scripts/check_public_source.py` before committing and review the diff
 for disclosures the automated check cannot recognize. A clean working tree does
-not sanitize old commits, tags, PRs or issues. Never change repository visibility,
-force-push rewritten history or publish a history-bearing clone without explicit
-owner authorization. Prepare a history-free export for a separate public release.
+not sanitize old Git history or GitHub discussions. Follow the [release guide](docs/public-release.md)
+to prepare a history-free export for a separate public release. Repository
+publication and visibility changes require an explicit owner decision.
+Obtain separate owner authorization before force-pushing rewritten history or
+publishing a history-bearing clone.

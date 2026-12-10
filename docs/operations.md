@@ -56,30 +56,17 @@ systemctl --user daemon-reload
 systemctl --user enable --now kodi-egress.service kodi.service
 ```
 
-The dashboard Compose example requires a private environment file defining
-`TAILSCALE_IP` (the private bind address), `PUBLIC_HOST`, `SECRET_DIR`, `TLS_DIR`,
-`GITHUB_ORG`, and optionally `KODI_SETUP_REPOSITORY`. These are operator inputs;
-no organization, hostname, network address or repository inventory is embedded.
-The dashboard binds to loopback and its authenticated TLS proxy to the configured
-private interface. Use valid certificates and preserve Basic authentication.
-
-```sh
-docker compose --env-file /private/path/compose.env -p kodi -f deploy/compose.yaml up -d
-python3 -m kodi.cli --config /private/path/config.json bootstrap
-```
-
-The pinned dashboard asset compatibility patch enables ticket-only creation
-without native model credentials. Force-recreate the access container after
-changing the mounted template; an Nginx reload alone does not regenerate it.
-Before a dashboard upgrade, verify its content hash, every substitution, desktop
-and mobile draft creation, and the native agent gates. Never give the dashboard
-a Docker socket, production directory or provider/publisher credentials.
+Select `"board_backend": "native"` in private configuration. The native board
+uses the configured repository catalog and SQLite ledger. To preview it before
+connecting any services, run `python3 -m kodi.cli dashboard --demo`. For an
+authenticated installation, follow [native dashboard activation](native-dashboard.md#activation).
 
 ## GitHub identity and protection
 
 Use an owner GitHub CLI login for explicit repository administration. Register
-a dedicated publisher App through the authenticated `/setup/github` page or the
-example manifest. The organization and repository are operator environment inputs.
+a dedicated publisher App using the [example manifest](../examples/github-app-manifest.json).
+Installations running the separate authenticated manifest setup helper can use
+its `/setup/github` page. The organization and repository are operator environment inputs.
 Install the App only on owner-authorized repositories. Its source permissions
 are contents/issues/pull requests/statuses write and checks read; it has no
 workflow editing, administration, deployment or protection-bypass permission.
@@ -199,10 +186,8 @@ grant installation access. New repositories stay disabled until their reviewed
 QA entry point is merged. Explicitly enable them after validating the full path.
 Automatic merging remains separately controlled and defaults off for new repos.
 
-Register each canonical clone in the dashboard repository catalog and mount only
-its source read-only. For native dashboard tasks, select one repository before moving the draft to
-Ready; Kodi resolves its ID through the workspace repository catalog and matches
-its name to a configured catalog key or its GitHub URL to a configured repository.
+Select the repository on the native dashboard before moving its draft to
+Ready. The native board builds repository selections from the operator catalog.
 Missing, unknown or ambiguous selections are blocked. Integrations can still use
 an explicit `Repo: <catalog-key>` description line, which takes precedence over
 the dashboard selection. Only configured, enabled repositories can dispatch. GitHub issues labeled
@@ -222,6 +207,11 @@ verify it in the dedicated reviewer environment before changing the pin. Failed
 launches, ERROR terminal results and denied actions never count as reviews,
 even when an approving partial response is present. Reviewers inspect source and
 operator build evidence rather than installing dependencies or release artifacts.
+
+See the [model routing guide](coding-routing.md#which-model-handles-my-task) for
+Astra or local planning, Antigravity authoring, Codex review and the isolated
+Qwen worker socket. Superprivate jobs require a second local model family for
+review. The following HTTP settings apply to the separate text-only review path.
 
 An optional local reviewer can be configured using `qwen_url`, `qwen_model` and
 `qwen_env`, with a model-scoped key. Use HTTPS, or HTTP only inside an encrypted
@@ -347,12 +337,17 @@ retries and failed launches are worker runs, not completed review iterations.
 QA runs count persisted QA evidence; coding attempts use the coordinator's
 persisted attempt counter. These counts are operational activity, not acceptance.
 
-The pinned Kandev 0.97.0 statistics routes expose read operations. Kodi workers
-run outside native Kandev sessions, so native agent/token charts do not represent
-Kodi worker usage. Kodi therefore mirrors summaries through the supported task
-description API and exposes daily reports in its CLI. Native chart ingestion
-requires a supported upstream external-usage ingestion API; do not write Kandev's
-database or enable native agents/session startup to manufacture statistics.
+`python3 -m kodi.cli usage --summary` groups measured usage by provider.
+Use `usage --daily` for UTC totals and `usage --tasks` for per-task runs,
+attempts, QA and review iterations. The native dashboard's Stats view reads
+local ledger data. See [Codex model accounting](coding-profiles.md) for the
+difference between a requested pin and a model reported by the session.
+
+For installations using external accounting, `sync-usage --status` inspects
+delivery counts and `sync-usage --limit 100` runs a bounded backfill and retry.
+The optional `deploy/kodi-usage.service` and timer deliver frozen events outside
+task execution. Back up the outbox with the ledger and preserve its instance
+identity. Inspect quarantined records before retrying an uncertain delivery.
 
 Manual verification: run both reports against a disposable state database with
 two UTC dates, a task with usage and a task without usage. Confirm task IDs match
@@ -464,7 +459,7 @@ The host CLI supports `recover preview JOB --stage qa|review`, followed by
 and `recover apply JOB --stage STAGE --digest DIGEST`. The reference records a
 separate, scoped owner instruction; issue text and historical approvals are not
 authorization. Preview opens existing state read-only and performs only read-only
-Git and GitHub remote inspection; it never contacts Kandev. Board-originated
+Git and GitHub remote inspection; it does not call the board adapter. Board-originated
 plans report pending authoritative task inspection and are not marked resumable
 until authorization and apply independently check the live task state and
 requirements. Its digest binds the candidate, requirements, dispatch,
@@ -485,9 +480,9 @@ are regression evidence; independent acceptance, CI and human approval remain
 separate requirements.
 
 `recover track JOB` refreshes status, blockers, commit, PR and usage on the
-original Kandev task for board-originated jobs. Missing tasks or changed
+original board task for board-originated jobs. Missing tasks or changed
 authoritative requirements require inspection before refreshing. For internal
-jobs it associates a deduplicated existing-API Kandev task in Backlog, then uses
+jobs it associates a deduplicated tracking task in Backlog, then uses
 the same status reporting. This is tracking only: it does not authorize execution or
 move a task to Ready. An operator must inspect legacy provenance and deferred
 work separately. Board recovery requires the authoritative task to be Blocked
@@ -623,7 +618,7 @@ different-model review, GitHub checks and human approval remain separate gates.
 
 ## Background PR tracking
 
-Publication progress automatically associates a background PR job with a Kandev
+Publication progress automatically associates a background PR job with a board
 tracking task. Regular board sync also reconciles retained PR jobs from before
 this behavior was installed. The stable `kodi-internal:<job-id>` identity reuses
 an existing tracking task after an interrupted response; ambiguous identities or

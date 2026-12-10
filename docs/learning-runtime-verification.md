@@ -55,7 +55,7 @@ of the same findings cannot reopen or duplicate them. Scheduling still requires
 explicit owner policy and, when tracked, authoritative Ready state.
 
 Authorized filtered and recursive collections produce terminal common-tracking
-no-ops without a worker, candidate or PR. Kandev receives a stable source identity
+no-ops without a worker, candidate or PR. The board receives a stable source identity
 and private-evidence digest rather than raw feedback; the digest also binds the
 Ready-state requirement comparison. Tracking creation remains Backlog. Bounded
 per-job observations expose promotion/skipped counts, context byte size and

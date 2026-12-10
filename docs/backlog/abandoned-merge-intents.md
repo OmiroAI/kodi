@@ -1,5 +1,7 @@
 # Detect and safely recover abandoned merge intents
 
+> Historical design brief. See the [current implementation guide](../operations.md#inspect-and-retire-one-abandoned-merge-reservation) for shipped behavior.
+
 Repo: system
 Status: Backlog — planning only; not scheduled or Ready.
 

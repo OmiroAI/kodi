@@ -1,5 +1,7 @@
 # Retry transient reviewer failures after a bounded delay
 
+> Historical design brief. See the [current implementation guide](../delayed-review-verification.md) for shipped behavior.
+
 Repo: system
 Status: Backlog — planning only; not Ready or scheduled.
 

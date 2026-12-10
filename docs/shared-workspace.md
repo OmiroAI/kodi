@@ -18,9 +18,9 @@ The generated registry, feedback inbox, onboarding candidates and local editor
 connection settings contain operator information. Keep the workspace private.
 No historical chats or private model memories are imported.
 
-## PRs authored directly with Codex
+## Submit an existing PR
 
-Codex can implement and commit a change in a development clone, push an ordinary
+An author can implement and commit a change in a development clone, push an ordinary
 task branch and open a PR using the authorized GitHub publisher. An existing PR
 can enter Kodi without recreating it or dispatching another coding agent.
 Keep a separate human approver: GitHub does not allow a PR author to self-approve.
@@ -53,7 +53,9 @@ repositories are accepted. Forks, sensitive paths and symlink changes require
 separate operator handling; submission does not expand worker permissions.
 
 The host-only command takes the delivery lock, clones committed source into a
-separate coordinator checkout and runs independent offline QA and Gemini review.
+separate coordinator checkout and runs independent offline QA and source review.
+Reviewer selection follows [repository policy](coding-routing.md#repository-author-selection).
+An imported superprivate candidate without recorded local authorship blocks.
 It posts pending acceptance before validation; existing green CI or a supplied
 author report cannot substitute for coordinator-created evidence. Successful
 validation updates the existing PR using a head lease, posts exact-commit

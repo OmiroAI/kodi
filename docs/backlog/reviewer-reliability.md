@@ -1,5 +1,7 @@
 # Handle reviewer throttling and inconsistent verdicts
 
+> Historical design brief. See the [current implementation guide](../finding-resolution.md) for shipped behavior.
+
 Repo: system
 Status: Backlog — planning only
 

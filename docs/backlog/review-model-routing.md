@@ -1,5 +1,7 @@
 # Select review models by validated change complexity
 
+> Historical design brief. See the [current implementation guide](../review-routing.md) for shipped behavior. The Argon references below describe the original benchmark baseline.
+
 Status: Backlog. Only the owner moving this task to Ready authorizes delivery
 work. This proposal does not enable routing or change live model configuration.
 Dependency: Benchmark Flash and Qwen on historical Gemini findings.

@@ -1,5 +1,7 @@
 # Release safe merge reservations while awaiting approval
 
+> Historical design brief. See the [current implementation guide](../operations.md#approval-wait-delivery-reservations) for shipped behavior.
+
 Repo: system
 Status: Backlog — planning only; not scheduled or Ready.
 

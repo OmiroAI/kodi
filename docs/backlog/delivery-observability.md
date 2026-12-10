@@ -1,5 +1,7 @@
 # Expose delivery time, retries and current blockers
 
+> Historical design brief. See the [current implementation guide](../delivery-timing.md) for shipped behavior.
+
 Repo: system
 Status: Backlog — planning only; not scheduled or Ready.
 

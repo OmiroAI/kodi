@@ -1,5 +1,7 @@
 # Run approved tasks in parallel with bounded stage capacity
 
+> Historical design brief. See the [current implementation guide](../bounded-capacity.md) for shipped behavior. Independent reviews on different jobs can now overlap.
+
 Status: Backlog — planning only.
 Repo: system
 Dependencies: responsive coordinator delivery ownership and provider admission controls.

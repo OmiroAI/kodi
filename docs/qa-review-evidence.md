@@ -23,8 +23,9 @@ Manual verification in a disposable state database:
    failure replaces the pass. Try malformed JSON, a wrong payload SHA and a new
    candidate: none should be described as verified passing QA.
 3. Simulate explicit primary quota exhaustion with an already configured fallback.
-   Compare both prompt arguments byte for byte. Requirements and complete diff
-   must remain intact; reduce the context budget and confirm failure before any
+   Check the exact candidate, requirements and QA identity in both prompts.
+   Provider-specific context and read-only tool guidance can differ. Verify the
+   complete committed change remains covered; reduce the context budget and confirm failure before any
    reviewer call instead of truncation.
 4. Review a technically correct fixture with human approval and downstream CI
    pending. Source review may approve; publication/merge acceptance still needs

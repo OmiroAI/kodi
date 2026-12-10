@@ -1,5 +1,7 @@
 # Track recovery and require explicit scheduling approval
 
+> Historical design brief. See the [current implementation guide](operations.md#scoped-retained-candidate-recovery) for shipped behavior.
+
 Status: **Backlog — planning only**. Repository catalog key: `system`.
 This document records proposed work; it grants no scheduling, retry, publication
 or merge authority. Do not move the task to Ready, start workers or resume
