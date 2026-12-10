@@ -210,4 +210,4 @@ ledger migration preserves evidence and query plans use indexed searches
 
 ## README introduction
 
-Open with Kodi’s role, the task-to-PR outcome and the human merge decision. Remove superseded design briefs from the live docs. [PR feedback](https://github.com/OmiroAI/kodi/pull/138#discussion_r4874637876)
+Open with the Kanban board, the card-to-PR workflow and the human merge decision. Remove superseded design briefs from the live docs. [PR feedback](https://github.com/OmiroAI/kodi/pull/138#discussion_r4874637876)
