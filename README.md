@@ -1,10 +1,14 @@
 # Kodi
 
-**Kodi is a self-hosted Kanban board that coordinates AI coding agents from task to reviewed pull request.** Write a card describing the change you want, move it to **Ready**, and follow it through **Coding**, **QA** and **Review**. You choose the models and decide what merges.
+**Kodi is a self-hosted platform for orchestrating AI-driven software development, from implementation to testing and independent code review.**
 
-Behind each card, a coding agent works in an isolated checkout, a separate host runs your tests, and a different model family reviews the patch against your request. When the card reaches **Human review**, you can inspect the diff, test results and review for the same commit. A revised patch goes through validation again. Deployment stays with your release process.
+Manage your development backlog through a familiar Kanban interface, delegate implementation to coding agents, or continue developing interactively with tools like Codex and Claude Code. Either way, Kodi coordinates the testing and review of your changes before they merge.
 
-Already have a pull request? [Submit the existing PR](docs/shared-workspace.md#submit-an-existing-pr) to put it through the same checks.
+Coding agents work in isolated environments. A dedicated QA stage runs your automated tests on an independently configured QA host and can include integration tests and separately configured physical hardware tests. Independent AI reviewers from a different model family assess the implementation against your original requirements.
+
+You choose the models, define your QA environment, decide how much of the development process to delegate, and retain control over what gets merged.
+
+Kodi brings structured engineering practices to agentic software development without locking you into a particular coding agent, technology stack or development workflow.
 
 ## Try the board
 
@@ -33,6 +37,8 @@ The privacy setting governs model access. Git hosting, the board and offline QA 
 ![GitHub, the native dashboard and optional Telegram feed Kodi’s Python coordinator and SQLite ledger. An issue goes to a Docker coding worker. An existing PR enters at offline QA. Independent source review, GitHub checks and human approval gate the protected merge.](docs/kodi-stack.svg)
 
 **Start on the board** by choosing a repository for your card. Moving a new card to **Ready** creates a GitHub issue before coding begins. If your team already tracks work in GitHub Issues, label an issue `kodi:ready` and Kodi brings it onto the board. Its GitHub App publishes the candidate pull request. After human approval, Kodi can request a protected merge for repositories where you’ve enabled it.
+
+**Bring your own changes** by [submitting an existing pull request](docs/shared-workspace.md#submit-an-existing-pr) for QA and independent review.
 
 **Start from your phone** by sending the Telegram bot a message like “Make search ignore capitalization,” or by recording a voice note. Read the draft, choose its repository and tap **Create ticket** to file the issue and queue it. If Kodi needs a detail, reply to its question in the same chat.
 
