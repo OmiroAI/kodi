@@ -2,7 +2,9 @@
 
 Optional Luna intake turns a submitted request into a concise coding ticket.
 It uses the existing Codex worker image, dedicated Codex login and restricted
-proxy. There is no new inference service or reviewer selection change.
+proxy. Superprivate repositories skip this cloud intake. If a private coding
+worker needs essential input, resolve the blocked job manually. See the
+[model routing rules](coding-routing.md#which-model-handles-my-task).
 
 ## Operator configuration
 
@@ -22,7 +24,7 @@ The default is disabled. Enable only after deploying compatible coordinator
 code and adding a **Needs input** step to the existing delivery workflow. Record
 its existing ID in `board.steps["Needs input"]`; new bootstrap installations
 include it. Do not recreate the workspace or workflow. An optional
-`board.repository_ids` map from catalog key to registered KanDev repository ID
+`board.repository_ids` map from catalog key to registered board repository ID
 attaches selected repositories to new issue mirrors, keeping native editing
 available without an agent profile. This does not change catalog routing.
 
@@ -36,8 +38,8 @@ silently truncated. Model availability and credentials remain operator-owned.
 
 - Telegram keeps repository choice and **Create ticket** confirmation. Text and
   voice drafts do not submit themselves. After confirmation, the existing issue
-  intake creates its usual KanDev task and runs clarification before coding.
-- KanDev keeps **Backlog** drafts and **Ready** submission. Moving to Ready runs
+  intake creates its usual board task and runs clarification before coding.
+- The board keeps **Backlog** drafts and **Ready** submission. Moving to Ready runs
   clarification; editing a Backlog draft does not start a worker.
 - Clear requests become concise tickets and proceed without questions.
 - When essentials are missing, the same task moves to **Needs input**. Its
@@ -46,7 +48,7 @@ silently truncated. Model availability and credentials remain operator-owned.
 - Reply directly to that Telegram message with a text answer. Existing private
   chat/user authorization applies. The reply is saved as data on that task;
   command-looking answer text is never executed as a command or approval.
-- Alternatively, append the answer to the KanDev description and move that same
+- Alternatively, append the answer to the task description and move that same
   task to **Ready**. Moving to Ready without changing the description returns it
   to Needs input without another model call.
 - Kodi rechecks the accumulated conversation. It asks again only for remaining
@@ -85,7 +87,7 @@ worker login, point intake at a disposable committed fixture, not production:
    preserve other matching behavior.” Expect actionable and no question.
 2. Submit “Add notifications.” Expect Needs input and a concise essentials question.
 3. Answer through a disposable Telegram chat. Confirm the original task ID is
-   retained, then verify an equivalent KanDev description answer plus Ready.
+   retained, then verify an equivalent board description answer plus Ready.
 4. Repeat the reply and restart between rounds. Check no duplicate job or lost
    answer. Test a provider timeout; coding attempts must remain zero.
 5. Compare elapsed time, recorded usage and question quality. Do not make live
@@ -145,7 +147,7 @@ retrying. During review, use the displayed recovery instructions if a link fails
 No public fallback is created. Existing browser access must already work for
 reviewers; this change provisions no access or credentials.
 
-Kandev and Telegram receive the same links, dimensions, states, provenance,
+The board and Telegram receive the same links, dimensions, states, provenance,
 hardware limitations and recovery instructions. Replies use the existing
 revision-bound answer handling. Follow-up questions retain the preview snapshot;
 new coding review rounds can select updated registrations on the same task.

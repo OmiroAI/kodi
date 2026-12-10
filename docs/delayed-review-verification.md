@@ -17,7 +17,7 @@ Malformed deadlines block, and deadlines outside the window are never shortened.
 Provider admission is shared durably between jobs using the same reviewer models.
 
 Waiting state displays the deadline, category and remaining attempts in existing
-Kandev progress. Owner wait/block events use existing durable notification keys.
+board progress. Owner wait/block events use existing durable notification keys.
 Remote branch/PR and base reconciliation must succeed before releasing repository
 ownership. Before a retry, reconciliation runs again. Successful exact-candidate,
 requirements-bound QA is retained; coding and QA are not redispatched. Paused,

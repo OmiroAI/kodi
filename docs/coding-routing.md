@@ -80,7 +80,7 @@ repair. Compare outcomes on identical requirements/base, retaining failures and
 uncertainty rather than inferring model performance from names. Use these results
 to evaluate the initial rules. Live model calls are never unit-test dependencies.
 Independent exact-commit QA, different-model review, required GitHub checks and
-human approval for this change remain pending operator acceptance.
+human approval apply to each delivery candidate.
 
 ## Repository author selection
 

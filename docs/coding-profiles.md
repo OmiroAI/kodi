@@ -3,7 +3,8 @@
 Operators own `coding_profiles`, `default_coding_profile` and
 `recovery_coding_profile` in private runtime configuration. The example defines
 Sol (`gpt-6.1-sol`), Terra (`gpt-6.1-terra`) and Luna (`gpt-6-luna`) at medium
-effort. Selection is static; this change implements no automatic routing.
+effort. These are static profiles. For planning and automatic selection, see the
+[task routing guide](coding-routing.md#which-model-handles-my-task).
 `model` is an exact OpenAI ID, `effort` is explicit, and `supported_efforts` is the
 operator's verified model/worker compatibility list. Validate availability for
 the configured account and installed worker image before enabling a profile;
@@ -25,8 +26,7 @@ model on `codex exec`, and records that pin in usage. The provider selects the
 default effort. An unavailable or ambiguous catalog stops the invocation.
 This compatibility path is not an explicit profile and cannot enable routing:
 `coding_routing_enabled` with missing profiles fails. Historical usage rows remain
-readable with no invented provenance. Explicit profiles are required before any
-future routing activation. All profiles here are OpenAI; changing Sol to Terra or
+readable with no invented provenance. The planning route uses its own implementation pins in `coding_routing.profiles`. All profiles here are OpenAI; changing Sol to Terra or
 Luna never supplies a different-family review. Existing independent QA, review,
 GitHub checks and human approval remain required for the exact candidate.
 
@@ -102,5 +102,4 @@ The [source reviewer](qa-review-evidence.md) receives separate instructions.
 
 Local mocked regression tests do not supply independent acceptance. Before a PR
 is ready, the operator must obtain exact-commit independent QA, different-model
-review, passing required GitHub checks and human approval. This files-only change
-does not create a PR or grant publication or merge authority.
+review, passing required GitHub checks and human approval. Worker credentials and mounts remain scoped to the selected role.

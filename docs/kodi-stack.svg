@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="486" viewBox="0 0 880 486" role="img" aria-labelledby="title desc">
+  <title id="title">How Kodi delivers a change</title>
+  <desc id="desc">GitHub, the native web dashboard and optional Telegram accept work. The Python coordinator uses a SQLite ledger, runs isolated coding workers, checks a Git commit on an independent offline QA host, and requests a different-family source review. The GitHub App publishes the candidate for required CI and human approval.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#486771"/></marker>
+    <style>
+      text { font-family: system-ui, sans-serif; fill: #102f38 }
+      .name { font-size: 21px; font-weight: 680 }
+      .detail { font-size: 16px; fill: #354f58 }
+      .wire { fill: none; stroke: #486771; stroke-width: 2; marker-end: url(#arrow) }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="878" height="484" rx="18" fill="#f7faf9" stroke="#b2c9c6"/>
+  <g text-anchor="middle">
+    <rect x="30" y="24" width="248" height="66" rx="9" fill="#fff" stroke="#b2c9c6"/>
+    <text x="154" y="52" class="name">GitHub</text><text x="154" y="75" class="detail">Issues and existing PRs</text>
+    <rect x="316" y="24" width="248" height="66" rx="9" fill="#fff" stroke="#b2c9c6"/>
+    <text x="440" y="52" class="name">Native dashboard</text><text x="440" y="75" class="detail">HTML, CSS and JavaScript</text>
+    <rect x="602" y="24" width="248" height="66" rx="9" fill="#fff" stroke="#b2c9c6"/>
+    <text x="726" y="52" class="name">Telegram</text><text x="726" y="75" class="detail">Text and voice drafts</text>
+    <path class="wire" d="M154 91V110H321V133"/><path class="wire" d="M440 91V133"/><path class="wire" d="M726 91V110H559V133"/>
+    <rect x="198" y="136" width="484" height="72" rx="10" fill="#164e53"/>
+    <text x="440" y="166" style="fill:white;font-size:24px;font-weight:700">Kodi coordinator</text>
+    <text x="440" y="191" style="fill:#dbf3ed;font-size:17px">Python · SQLite job and evidence ledger</text>
+    <path class="wire" d="M440 209V226H166V248"/>
+    <path class="wire" d="M440 209V248" stroke-dasharray="4 3"/>
+    <text x="450" y="238" text-anchor="start" class="detail">Existing PR</text>
+    <rect x="30" y="252" width="272" height="100" rx="10" fill="#e0f2ee" stroke="#78aaa1"/>
+    <text x="166" y="282" class="name">Docker worker</text>
+    <text x="166" y="311" class="detail">Codex CLI → OpenAI or Qwen</text><text x="166" y="334" class="detail">Antigravity (agy) → Gemini</text>
+    <path class="wire" d="M303 302H337"/>
+    <rect x="341" y="252" width="198" height="100" rx="10" fill="#e8eef8" stroke="#93a8c3"/>
+    <text x="440" y="282" class="name">Offline QA</text>
+    <text x="440" y="311" class="detail">Separate host</text><text x="440" y="334" class="detail">Exact Git commit</text>
+    <path class="wire" d="M540 302H574"/>
+    <rect x="578" y="252" width="272" height="100" rx="10" fill="#e8eef8" stroke="#93a8c3"/>
+    <text x="714" y="282" class="name">Source review</text>
+    <text x="714" y="311" class="detail">Different model family</text><text x="714" y="334" class="detail">Candidate diff and QA evidence</text>
+    <path class="wire" d="M714 353V375H440V396"/>
+    <rect x="81" y="399" width="718" height="63" rx="10" fill="#fff3dc" stroke="#c7aa71"/>
+    <text x="440" y="427" class="name">GitHub App publishes the candidate</text>
+    <text x="440" y="451" class="detail">Required CI checks → human approval → protected merge when enabled</text>
+  </g>
+</svg>

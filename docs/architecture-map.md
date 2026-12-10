@@ -1,35 +1,17 @@
 # Kodi architecture map
 
+The Python coordinator reads operator policy and persists jobs, claims, evidence and usage in SQLite. Workers receive a scoped checkout. Host-side code owns GitHub publication and the protected merge path. The [stack diagram](../README.md) shows how a candidate moves between these boundaries.
 
-- [Model routing rules](coding-routing.md#which-model-handles-my-task) are enforced by
-  [repository policy](../kodi/model_options.py) and [task planning](../kodi/planning.py).
-  See [routing tests](../tests/test_planning.py) and [worker isolation tests](../tests/test_model_options.py).
-- Coding and repair guidance lives in [delivery](../kodi/delivery.py) and the
-  [runner](../kodi/runner.py) mounts the coder skill. See [coding skills and
-  evidence](coding-profiles.md#coding-skills-and-evidence) and the
-  [role and scope regressions](../tests/test_coding_guidance.py).
-- Review dispatch and handoff: `kodi/coordinator.py`, `kodi/review_diff.py`, and
-  `kodi/runner.py`. See [review evidence](qa-review-evidence.md) and
-  `tests/test_qa_review_context.py`. The store tracks each job’s [finding
-  reconsiderations](finding-resolution.md), covered by
-  [finding resolution tests](../tests/test_finding_resolution.py).
-- Capacity and recovery: `kodi/capacity.py` owns reservations, `kodi/store.py`
-  records invocation state, and `kodi/host_recovery.py` coordinates recovery.
-  Discarded repository ownership is checked by the store and covered in
-  [discard tests](../tests/test_ticket_discard.py). See [discard and restore](native-dashboard.md#discard-and-restore).
-  See [bounded capacity](bounded-capacity.md) and `tests/test_capacity.py`.
+| Workflow | Owning code | Focused tests | Guide |
+| --- | --- | --- | --- |
+| Native board, job controls and tracking | [Dashboard](../kodi/dashboard.py), [native storage](../kodi/native_board.py), [controls](../kodi/ticket_control.py) | [Dashboard](../tests/test_native_dashboard.py), [discard](../tests/test_ticket_discard.py), [tracking](../tests/test_background_tracking.py) | [Native dashboard](native-dashboard.md), [tracking sync](tracking-sync.md) |
+| Telegram tickets, voice drafts and approvals | [Bot](../kodi/telegram_control.py), [Whisper client](../kodi/whisper.py), [owner reviews](../kodi/owner_review.py) | [Telegram control](../tests/test_telegram_control.py), [clarification replies](../tests/test_clarification_telegram.py) | [Telegram](telegram-control.md), [ticket clarification](ticket-clarification.md) |
+| Repository onboarding and external PR intake | [Workspace](../kodi/workspace.py), [submission](../kodi/submission.py), [PR intake](../kodi/pr_intake.py) | [Workspace](../tests/test_workspace.py), [submission](../tests/test_submission.py), [PR intake](../tests/test_pr_intake.py) | [Shared development workspace](shared-workspace.md) |
+| Coding, planning and model isolation | [Repository policy](../kodi/model_options.py), [planner](../kodi/planning.py), [runner](../kodi/runner.py), [delivery contract](../kodi/delivery.py) | [Planning](../tests/test_planning.py), [isolation](../tests/test_model_options.py), [coding guidance](../tests/test_coding_guidance.py) | [Routing rules](coding-routing.md), [author profiles](coding-profiles.md) |
+| Offline QA and source review | [QA receiver](../scripts/qa_remote.py), [coordinator](../kodi/coordinator.py), [review material](../kodi/review_diff.py), [routing](../kodi/review_routing.py) | [QA archives](../tests/test_qa_archives.py), [review context](../tests/test_qa_review_context.py), [finding resolution](../tests/test_finding_resolution.py) | [QA and review evidence](qa-review-evidence.md), [review routing](review-routing.md), [findings](finding-resolution.md) |
+| Draft publication, checks and merge | [GitHub App](../kodi/github_app.py), [GitHub operations](../kodi/github.py), [review comments](../kodi/pr_review.py), [delivery lock](../kodi/delivery_lock.py) | [GitHub gates](../tests/test_github_gate.py), [review comments](../tests/test_pr_review.py), [merge maintenance](../tests/test_merge_maintenance.py) | [GitHub setup](operations.md#github-identity-and-protection), [review on GitHub](qa-review-evidence.md#review-on-github) |
+| Scheduling, ownership and recovery | [Store](../kodi/store.py), [capacity](../kodi/capacity.py), [host recovery](../kodi/host_recovery.py), [delayed review](../kodi/delayed_review.py) | [Capacity](../tests/test_capacity.py), [recovery](../tests/test_host_recovery.py), [review retries](../tests/test_delayed_review.py) | [Capacity](bounded-capacity.md), [repository ownership](prerequisite-ownership.md), [coordination](responsive-coordination.md), [failure verification](failure-verification.md), [delayed review](delayed-review-verification.md) |
+| Usage, timing and quota | [Usage ledger reports](../kodi/usage.py), [timing](../kodi/timing.py), [dashboard quota cache](../kodi/dashboard_quota.py) | [Usage](../tests/test_usage.py), [timing](../tests/test_timing.py), [quota](../tests/test_dashboard_quota.py) | [Reporting](operations.md#usage-reporting-semantics), [delivery timing](delivery-timing.md), [weekly quota](native-dashboard.md#weekly-quota) |
+| Repository learning | [Learning](../kodi/learning.py), [workspace](../kodi/workspace.py) | [Verified batches](../tests/test_learning_batches.py), [fairness](../tests/test_learning_schedule.py) | [Runtime verification](learning-runtime-verification.md), [reviewed repository lessons](kodi-context.md) |
 
-- Draft publication and review-comment delivery: `kodi/pr_review.py`, verified by `tests/test_pr_review.py`. See [GitHub review delivery](qa-review-evidence.md#review-on-github).
-
-- Board selection and task intake live in `kodi/coordinator.py`. The native adapter
-  in `kodi/native_board.py` stores task records locally. The HTTP adapter in
-  `kodi/board.py` serves Kandev installations. See [dashboard setup](native-dashboard.md)
-  and `tests/test_native_dashboard.py`.
-- Workspace PR registration and validation live in `kodi/submission.py`; see
-  [shared workspaces](shared-workspace.md) and `tests/test_submission.py`.
-- [Workflow simplification proposal](proposals/workflow-simplification.md)
-
-- The [dashboard quota cache](../kodi/dashboard_quota.py) reads weekly allowances
-  through the [provider CLI probe](../kodi/quota_probe.py). See the
-  [sidebar behavior](native-dashboard.md#weekly-quota) and
-  [quota tests](../tests/test_dashboard_quota.py).
+The [workflow simplification proposal](proposals/workflow-simplification.md) distinguishes current behavior from further design work. Contributor publication rules are in [AGENTS.md](../AGENTS.md) and the [public release guide](public-release.md).

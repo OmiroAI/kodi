@@ -1,6 +1,6 @@
 # Operator reviewer routing
 
-Routing is disabled unless private operator configuration sets
+Benchmark-based reviewer routing is disabled unless private operator configuration sets
 `review_routing_enabled` to the boolean `true`. No runtime configuration is
 changed by this implementation. Disable that setting to restore fixed-provider
 legacy behavior, including its existing Qwen quota fallback. Set the boolean
@@ -66,6 +66,6 @@ Independent exact-commit QA, different-model source review, required GitHub chec
 and human approval remain separate gates. No services or live jobs are resumed.
 
 Repository author selection takes precedence over the default review policy.
-Gemini-authored jobs use Codex. Superprivate jobs require an independent local
+Gemini-authored jobs and cloud-permitted jobs implemented by Qwen use Codex. Superprivate jobs require an independent local
 reviewer. See [repository author selection](coding-routing.md#repository-author-selection)
 for the configuration and worker isolation boundary.

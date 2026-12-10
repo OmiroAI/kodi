@@ -1,7 +1,8 @@
 # Native Kodi dashboard
 
-Opt in with `board_backend: "native"`; Kandev stays the default. The buildless
-Python/HTML/CSS/JS UI uses Kodi's ledger, scheduler and acceptance gates. Drafts,
+Select `"board_backend": "native"` as in the [example configuration](../examples/config.json).
+Kodi serves a buildless HTML/CSS/JavaScript interface from Python. The board
+uses the SQLite ledger, scheduler and acceptance gates. Drafts,
 filters, blockers, evidence, capacity and usage are native views. Scope edits are audited; active work needs a follow-up.
 
 For accepted native tasks, worker admission reads the job stage and scope from the ledger.
@@ -15,7 +16,9 @@ private address with `--host`.
 
 ## Activation
 
-Back up config/ledger and inspect task identities. After separately authorized
+For a fresh installation, the native board initializes its workflow and repository IDs from the catalog.
+
+**Migrating an existing external board.** Omitting `board_backend` selects the historical Kandev HTTP adapter. Back up config/ledger and inspect task identities. After separately authorized
 maintenance and worker completion, `dashboard-import` previews the snapshot;
 `dashboard-import --apply` preserves IDs/jobs/usage and refuses active claims or
 divergent native work. It never switches or stops services. Select the native
