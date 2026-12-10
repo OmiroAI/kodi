@@ -210,4 +210,4 @@ ledger migration preserves evidence and query plans use indexed searches
 
 ## README introduction
 
-The old lead listed deliverables before identifying Kodi. Check that the opening names the self-hosted coordinator, the issue-to-PR outcome and the human merge decision. [PR feedback](https://github.com/OmiroAI/kodi/pull/138#discussion_r4874637876)
+Open with Kodi’s role, the issue-to-PR outcome and the human merge decision. Remove superseded design briefs from the live docs. [PR feedback](https://github.com/OmiroAI/kodi/pull/138#discussion_r4874637876)
