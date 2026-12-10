@@ -1,8 +1,8 @@
 # Kodi
 
-**Kodi is a self-hosted coordinator that turns GitHub issues into tested, independently reviewed pull requests using the AI coding agents you choose.** You decide what merges. Production deployment stays with your existing release process.
+**Kodi is a self-hosted coordinator that turns coding tasks into tested, independently reviewed pull requests.** You choose the AI agents and decide what merges. Your release process handles deployment.
 
-Mark an issue `kodi:ready` and Kodi gives a coding agent an isolated checkout. A separate QA host runs your checks, and a different model family reviews the patch against the original request. By the time Kodi asks for your approval, you can inspect the diff, the test results and the review for the same commit. If the patch changes, the new commit goes through validation again.
+Describe a change on the dashboard, send a voice note from your phone, or label a GitHub issue `kodi:ready`. Once the task is ready, Kodi gives a coding agent an isolated checkout. A separate QA host runs your checks, and a different model family reviews the patch against the original request. By the time Kodi asks for your approval, you can inspect the diff, the test results and the review for the same commit. If the patch changes, the new commit goes through validation again.
 
 Already have a pull request? [Submit the existing PR](docs/shared-workspace.md#submit-an-existing-pr) to put it through the same checks.
 
@@ -32,9 +32,9 @@ The privacy setting governs model access. Git hosting, the board and offline QA 
 
 ![GitHub, the native dashboard and optional Telegram feed Kodi’s Python coordinator and SQLite ledger. An issue goes to a Docker coding worker. An existing PR enters at offline QA. Independent source review, GitHub checks and human approval gate the protected merge.](docs/kodi-stack.svg)
 
-**Start on the board** by choosing a repository, describing the outcome and moving the ticket to **Ready**. Kodi records progress on the ticket and publishes the candidate through its GitHub App. After human approval, Kodi can request a protected merge for repositories where you’ve enabled it.
+**Start on the board** by choosing a repository, describing the outcome and moving the ticket to **Ready**. Kodi creates a GitHub issue for the new ticket before coding begins. It tracks progress on the board and publishes the candidate through its GitHub App. After human approval, Kodi can request a protected merge for repositories where you’ve enabled it.
 
-**Start from your phone** by sending the Telegram bot a message like “Make search ignore capitalization,” or by recording a voice note. Read the draft, choose its repository and tap **Create ticket**. If Kodi needs a detail, reply to its question in the same chat.
+**Start from your phone** by sending the Telegram bot a message like “Make search ignore capitalization,” or by recording a voice note. Read the draft, choose its repository and tap **Create ticket** to file the issue and queue it. If Kodi needs a detail, reply to its question in the same chat.
 
 When you’re ready to review, send `/prs`. Open the linked change, try the suggested manual checks and tap **Approve** when you’re satisfied with that commit. [Telegram setup and commands](docs/telegram-control.md)
 

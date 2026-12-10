@@ -20,6 +20,11 @@ No historical chats or private model memories are imported.
 
 ## Submit an existing PR
 
+PR intake uses the PR URL as the job identity and accepts requirements directly.
+A linked GitHub issue is optional. The host CLI can also enqueue a coding task
+directly with `enqueue --repo … --title … --requirements-file … --external-id …`.
+For routine intake, dashboard Ready and Telegram confirmation create issues for you.
+
 An author can implement and commit a change in a development clone, push an ordinary
 task branch and open a PR using the authorized GitHub publisher. An existing PR
 can enter Kodi without recreating it or dispatching another coding agent.
