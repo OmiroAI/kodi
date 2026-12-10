@@ -1,5 +1,40 @@
 # Coding profile routing
 
+## Which model handles my task?
+
+The operator enables the planning route once with `task_planning_enabled: true`.
+The planner inspects the checkout read-only, writes a plan, and labels the task
+simple, moderate, or complex. The implementation worker receives that plan.
+
+| Repository setting | Planner | Simple task | Moderate task | Complex task | Independent review |
+| --- | --- | --- | --- | --- | --- |
+| Codex (the default) | Astra, high effort | Local Qwen, low effort; Luna fallback | Terra | Sol | Codex after Qwen; configured reviewer after an OpenAI author |
+| `superprivate: true` | Local Qwen, high effort | Local Qwen, low | Local Qwen, high | Local Qwen, xhigh | Separate local model family |
+| `coding_provider: antigravity` | No separate planner | Gemini via `agy` | Gemini via `agy` | Gemini via `agy` | Codex |
+
+- **Complexity.** A mechanical edit is simple. A bounded behavior change is
+  moderate. Cross-component, concurrency-sensitive, security-sensitive, or
+  ambiguous work is complex. The planner chooses the tier. Operator configuration
+  supplies the exact implementation models in `coding_routing.profiles` under
+  `Luna`, `Terra`, and `Sol`; Astra uses `gpt-6-astra`.
+- **Fallback.** On the cloud-permitted simple route, an absent local endpoint
+  selects Luna. A finished local worker failure can hand off to Luna when the
+  checkout is clean and no capacity reservation remains. Partial edits or
+  uncertain execution block the handoff. A successful selection sticks for repairs.
+- **Privacy.** The repository's `superprivate` flag takes precedence. Source,
+  planning, implementation and model review stay on local inference endpoints.
+  If local inference is unavailable, the job blocks. Local harnesses use
+  `codex exec` over a dedicated socket. Local tier names refer to task complexity;
+  the three backend reasoning-effort values are `low`, `high`, and `xhigh`.
+- **Acceptance.** A plan or author report cannot approve a change. Independent
+  exact-commit QA, different-family review and human approval still apply.
+
+The [repository settings below](#repository-author-selection) cover the local
+sockets and model pins. With planning disabled, Codex follows the existing
+profile and triage settings described below.
+
+## Legacy Codex triage
+
 Routing defaults off and uses the existing Codex login, worker image and proxy.
 Private operator config may set `coding_routing` with `mode` (`off`, `shadow`,
 `active`), `profiles`, `default` (`Sol`), `timeout` (1–120 seconds, default 30),

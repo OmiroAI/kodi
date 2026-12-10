@@ -54,6 +54,21 @@ def independent_provider(config, store, job):
         if not config.get('local_review_model') or config['local_review_model'] == config.get('local_qwen_model'):
             raise ValueError('Configure a separate local review model')
         return 'local_review'
-    if author == 'antigravity':
+    selection = implementation_selection(store, job)
+    if author == 'antigravity' or (selection and selection['provider'] == 'qwen'):
         return 'codex'
     return None
+
+
+def implementation_selection(store, job):
+    if 'repo' not in job.keys() or 'id' not in job.keys():
+        return None
+    row = store.db.execute("SELECT data FROM evidence WHERE job=? AND kind='implementation_selection' "
+                           "ORDER BY id DESC LIMIT 1", (job['id'],)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def implementation_config(config, selection):
+    if selection['provider'] == 'qwen':
+        return dict(config, local_qwen_model=selection['model'], local_qwen_effort=selection['effort'])
+    return dict(config, codex_profile={'model': selection['model'], 'effort': selection['effort']})

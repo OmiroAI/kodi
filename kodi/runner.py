@@ -157,6 +157,8 @@ def run_worker(config, checkout, job_dir, prompt, role, provider, on_usage=None,
     finally:
         if on_usage_event:
             data, seconds = observation or [{'usage_unknown':True}, time.monotonic()-started]
+            if provider == 'qwen':
+                data = dict(data, prompt_tokens=data.get('input_tokens'), completion_tokens=data.get('output_tokens'))
             if provenance is not None:
                 data=dict(data, author_provenance=dict(provenance))
             phase = usage_phase or ('review' if role == 'review' else 'coding')
@@ -216,6 +218,7 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
         if not socket.is_absolute() or not socket.is_socket():
             raise ValueError('Local inference requires a dedicated inference socket')
         auth_dir = Path(tempfile.mkdtemp(prefix='local-home-', dir=job_dir))
+        (auth_dir / '.codex').mkdir(mode=0o700)
     else:
         auth_dir = Path(config['state_dir'])/'auth'/provider
         auth_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -231,11 +234,16 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
         command = ['codex','exec','--ignore-user-config','--ignore-rules',
                    '--dangerously-bypass-approvals-and-sandbox','--ephemeral','--json',
                    '-o','/output/result.json','-']
+        if role == 'triage' and config.get('planning_schema'):
+            (output/'plan-schema.json').write_text(json.dumps(config['planning_schema']))
+            command[2:2] = ['--output-schema', '/output/plan-schema.json']
         if local:
             command[2:2] = ['--model', config[prefix + '_model'], '-c', 'model_provider="local_inference"',
                              '-c', 'model_providers.local_inference.name="Local inference"',
                              '-c', 'model_providers.local_inference.base_url="http://127.0.0.1:8080/v1"',
                              '-c', 'model_providers.local_inference.wire_api="responses"']
+            if provider == 'qwen' and config.get('local_qwen_effort'):
+                command[2:2] = ['-c', 'model_reasoning_effort='+json.dumps(config['local_qwen_effort'])]
             command = ['sh','-c','socat TCP-LISTEN:8080,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/run/local-inference.sock & exec "$@"','local-worker',*command]
         elif selection.get('model'):
             command[2:2]=['--model',selection['model'],'--config',

@@ -1,3 +1,4 @@
+from . import planning
 from . import review_routing
 from . import capacity
 from . import learning
@@ -23,7 +24,7 @@ from .notify import send
 from .policy import changed_paths_safe, validate_review
 from .runner import git, qa, run_worker, QuotaExhausted, REVIEW_SCHEMA
 from .profiles import author_config
-from .model_options import author_provider, bind_author, independent_provider, worker_model
+from .model_options import author_provider, bind_author, independent_provider, worker_model, recorded_author, implementation_config, implementation_selection
 from .store import Store, StaleClaim
 from .readiness import blockers
 from .usage import usage_summary
@@ -228,7 +229,13 @@ class Coordinator:
         routing=self.store.db.execute("SELECT data FROM evidence WHERE job=? AND kind='routing' ORDER BY id DESC LIMIT 1",(job['id'],)).fetchone()
         if routing:
             route=json.loads(routing['data'])
-            usage+='\nApplied model: '+route['profile']['model']+'; routing: '+(route['fallback_reason'] or (route.get('recommendation') or {}).get('reason') or route['applied_route'])
+            if route.get('plan'):
+                selection = implementation_selection(self.store,job)
+                usage += f"\nPlanner: {route['planner_model']}; complexity: {route['complexity']}"
+                if selection:
+                    usage += f"; implementer: {selection['model']}; effort: {selection['effort']}"
+            else:
+                usage+='\nApplied model: '+route['profile']['model']+'; routing: '+(route['fallback_reason'] or (route.get('recommendation') or {}).get('reason') or route['applied_route'])
         ownership=self.store.delivery_ownership(job)
         usage+=f"\nDelivery ownership: {ownership['active']}; wait reason: {ownership['wait_reason']}"
         timing=self.store.delivery_timing(job['id'])
@@ -680,7 +687,9 @@ class Coordinator:
         forced = independent_provider(self.config, self.store, job)
         if provider not in ((forced,) if forced else ('antigravity', 'gemini', 'qwen')):
             raise ValueError('Reviewer must use another model family')
-        author_family = {'codex': 'google', 'local_review': 'qwen'}.get(forced, 'openai')
+        author_family = 'openai'
+        if forced:
+            author_family = 'google' if recorded_author(self.store, job) == 'antigravity' else 'qwen'
         reviewer_family = {'codex': 'openai', 'local_review': self.config.get('local_review_family'),
                            'qwen': 'qwen'}.get(provider, 'google')
         self.store.evidence(job['id'],sha,'review_context',
@@ -800,20 +809,28 @@ class Coordinator:
             if self.config.get('capacity'): self.move(job,'Coding')
             provider=bind_author(self.config,self.store,job)
             route = None
-            if provider == 'codex':
+            if planning.enabled(self.config, provider):
+                route = capacity.call(self,job_id,'coding',provider,
+                    lambda:planning.plan_task(self.config,self.store,job,checkout,directory,run_worker))
+            elif implementation_selection(self.store, job):
+                raise ValueError('Planning policy changed during job; inspect the retained plan')
+            elif provider == 'codex':
                 route = continuation.get('route') if continuation else capacity.call(self,job_id,'coding',provider,
                     lambda:decision(self.config,self.store,job,checkout,directory,run_worker))
             feedback=(continuation.get('feedback') or '') if continuation else ''
             substantive_failure=bool(continuation and continuation.get('substantive_failure'))
             for attempt in range(job['attempt']+1 if continuation else 1,self.config.get('max_attempts',3)+1):
-                if feedback:
+                if feedback and not (route and route.get('plan')):
                     route=escalate(self.config,self.store,job,route,feedback,
                                    substantive=substantive_failure)
-                coding_config=worker_config(self.config,route['profile']) if route else self.config
                 self.store.update(job_id,state='coding',attempt=attempt); self.move(job,'Coding')
-                if provider == 'codex':
-                    coding_config=author_config(coding_config,self.store,job_id)
+                coding_config = self.config
+                if provider == 'codex' and not (route and route.get('plan')):
+                    coding_config = worker_config(self.config,route['profile']) if route else self.config
+                    coding_config = author_config(coding_config,self.store,job_id)
                 prompt=author_prompt(self.store.delivery_contract(job_id), job, feedback)
+                if route and route.get('plan'):
+                    prompt += '\nRead-only planner guidance. Verify assumptions against the checkout.\n' + route['plan']
                 from .design_preview import available
                 prompt += available(self.config, job['board_id'])
                 if job['external_id'].startswith('learning:'):
@@ -822,11 +839,17 @@ class Coordinator:
                                'no_change_reason to the JSON report. Set acceptance_evidence=[]; '
                                'do not manufacture an edit or claim acceptance.')
                     prompt += learning.promotion_prompt()
+                def dispatch_author(actual, config):
+                    return capacity.call(self, job_id, 'coding', actual,
+                        lambda:run_worker(config, checkout, directory, prompt, 'author', actual,
+                            on_usage_event=lambda u,s,m:self.store.usage(job_id,actual,worker_model(config,actual),u,s,**m),
+                            usage_phase='coding' if attempt==1 else 'repair'))
+                def implement():
+                    if route and route.get('plan'):
+                        return planning.implement(self.config, self.store, job, checkout, route, dispatch_author)
+                    return dispatch_author(provider, coding_config)
                 try:
-                    author,usage,seconds=retry(self.store,job_id,'author',str(attempt),
-                        lambda:capacity.call(self,job_id,'coding',provider,lambda:run_worker(coding_config,checkout,directory,prompt,'author',provider,
-                            on_usage_event=lambda u,s,m:self.store.usage(job_id,provider,worker_model(coding_config,provider),u,s,**m),
-                            usage_phase='coding' if attempt==1 else 'repair')),
+                    author,usage,seconds=retry(self.store,job_id,'author',str(attempt),implement,
                         directory/'author-evidence')
                 except json.JSONDecodeError:
                     # Raw output is retained by the runner; no author evidence is inferred.
@@ -834,7 +857,14 @@ class Coordinator:
                 if isinstance(author,dict) and author.get('status')=='needs_input':
                     intake.coding_question(self.store.get(job_id),author,feedback,route,substantive_failure)
                     return
-                author = capacity.call(self,job_id,'coding',provider,
+                actual = provider
+                if route and route.get('plan'):
+                    selection = implementation_selection(self.store,job)
+                    if not selection:
+                        raise ValueError('Planned author did not return a valid report')
+                    actual = selection['provider']
+                    coding_config = implementation_config(self.config, selection)
+                author = capacity.call(self,job_id,'coding',actual,
                     lambda:reconcile_report(coding_config, self.store, job, checkout, directory, author))
                 learning_no_change = (isinstance(author, dict)
                     and job['external_id'].startswith('learning:')
@@ -1047,13 +1077,15 @@ class Coordinator:
                                 cwd=checkout,capture_output=True)
         if ancestor.returncode==0: return job
         if ancestor.returncode!=1: raise RuntimeError('Could not verify candidate base ancestry; inspect task checkout objects and candidate commit, then retry base validation')
+        selection = implementation_selection(self.store,job)
+        repair_provider = selection['provider'] if selection else author_provider(self.config,job)
         author=json.loads(self.store.db.execute("SELECT data FROM evidence WHERE job=? AND sha=? AND kind='author' ORDER BY id DESC LIMIT 1",
                            (job_id,job['commit_sha'])).fetchone()['data'])
         result=subprocess.run(['git','-c','core.hooksPath=/dev/null','-c','user.name=Kodi',
                                '-c','user.email=kodi@example.invalid','rebase',base],cwd=checkout,capture_output=True)
         if result.returncode:
             try:
-                capacity.call(self,job_id,'coding',author_provider(self.config,job),
+                capacity.call(self,job_id,'coding',repair_provider,
                     lambda:repair_rebase(self.config,self.store,job,checkout,base),
                     expected_state=self.store.get(job_id)['state'])
             except Exception:
@@ -1090,7 +1122,7 @@ class Coordinator:
                 if review.get('blocking_findings'):
                     feedback=learning.preapproval_feedback(self.store, self.store.get(job_id), feedback)
             if repair_round==2: break
-            author=capacity.call(self,job_id,'coding',author_provider(self.config,job),
+            author=capacity.call(self,job_id,'coding',repair_provider,
                 lambda:repair_candidate(self.config,self.store,job,checkout,feedback),
                 expected_state=self.store.get(job_id)['state'])
         self.store.update(job_id,state='blocked',error='Independent validation failed after bounded base repairs')
