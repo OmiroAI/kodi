@@ -19,7 +19,10 @@ restarts retain the snapshot even if runtime configuration changes. To change an
 existing job's model deliberately, use a new job after operator inspection.
 
 Configurations without `coding_profiles` retain legacy provider-default author
-behavior, recorded with profile `legacy` and unknown requested model/effort.
+behavior, recorded with profile `legacy`. Before each default author invocation
+the worker queries its authenticated Codex model catalog, pins the single default
+model on `codex exec`, and records that pin in usage. The provider selects the
+default effort. An unavailable or ambiguous catalog stops the invocation.
 This compatibility path is not an explicit profile and cannot enable routing:
 `coding_routing_enabled` with missing profiles fails. Historical usage rows remain
 readable with no invented provenance. Explicit profiles are required before any
@@ -43,7 +46,10 @@ that declaration separately as `available_harness_version` (null when absent);
 `harness_version` remains the actual probe result, even when it differs or is
 unavailable. The declaration never substitutes for a successful probe.
 Task status descriptions show persisted default and recovery profile selections,
-including requested model and effort; legacy selections show unknown settings.
+including requested model and effort. Legacy selections show the latest evidenced
+model for that phase when available. The usage ledger prefers a model reported
+by the session, then the explicit model pin. A historical run without either
+piece of evidence remains unknown.
 Existing `usage --tasks` and `usage --daily` expose `author_runs`
 with these settings and outcomes. Tokens and provider totals keep their existing
 semantics. No credentials are included in these fields.

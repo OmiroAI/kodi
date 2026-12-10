@@ -209,18 +209,24 @@ class Coordinator:
                     != learning.tracking_requirements(current).rstrip()):
                 raise RuntimeError('Tracking requirements changed')
         job=current
-        rows=self.store.db.execute('SELECT provider,model,data,seconds FROM usage WHERE job=?',(job['id'],)).fetchall()
+        rows=self.store.db.execute('SELECT provider,model,data,seconds,phase FROM usage WHERE job=? ORDER BY id',(job['id'],)).fetchall()
         totals=usage_summary(rows)
         usage='\n'.join(
             f"- {provider}: {counts['total_tokens'] if counts['total_tokens'] is not None else 'unknown'} tokens; "
             f"{counts['run_count']} runs; {round(counts['seconds'])}s"
             for provider,counts in totals.items()) or '- No model usage yet'
         selections=self.store.db.execute(
-            "SELECT data FROM evidence WHERE job=? AND kind IN ('coding_profile','recovery_profile') ORDER BY id",
+            "SELECT kind,data FROM evidence WHERE job=? AND kind IN ('coding_profile','recovery_profile') ORDER BY id",
             (job['id'],)).fetchall()
         for selection in selections:
             profile=json.loads(selection['data'])
-            usage+=f"\nAuthor profile: {profile.get('profile','unknown')}; model: {profile.get('model') or 'unknown'}; effort: {profile.get('effort') or 'unknown'}"
+            model = profile.get('model')
+            if not model and profile.get('profile') == 'legacy':
+                phases = ('coding','repair') if selection['kind'] == 'coding_profile' else (
+                    'recovery','rebase_conflict_repair','rebased_candidate_repair')
+                model = next((row['model'] for row in reversed(rows) if row['phase'] in phases
+                              and row['provider'] == 'codex' and row['model'] != 'unknown'), None)
+            usage+=f"\nAuthor profile: {profile.get('profile','unknown')}; model: {model or 'unknown'}; effort: {profile.get('effort') or 'provider default'}"
         evidence=self.store.db.execute(
             "SELECT kind,COUNT(*) AS count FROM evidence WHERE job=? AND kind IN ('review','qa') GROUP BY kind",
             (job['id'],)).fetchall()

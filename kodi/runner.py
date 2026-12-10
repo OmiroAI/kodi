@@ -248,6 +248,10 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
         elif selection.get('model'):
             command[2:2]=['--model',selection['model'],'--config',
                           'model_reasoning_effort='+json.dumps(selection['effort'])]
+        if provenance is not None and not selection.get('model'):
+            helper = Path(__file__).with_name('codex_default.py').resolve()
+            args[-1:-1] = ['--mount', f'type=bind,src={helper},dst=/run/kodi-codex-default.py,readonly']
+            command = ['python3','-I','/run/kodi-codex-default.py',*command]
         if provenance is not None:
             # Probe the executable in the actual worker container, then replace
             # the shell with that same executable. Ticket content stays on stdin.
@@ -278,6 +282,17 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
                 command.extend(['--conversation', session])
     else:
         raise ValueError('Unknown coding harness')
+    def record_default(stderr):
+        if provider == 'codex' and provenance is not None and not selection.get('model'):
+            from .codex_default import MODEL_ID, PIN_MARKER
+            for line in stderr.splitlines():
+                if line.startswith(PIN_MARKER):
+                    pin = line[len(PIN_MARKER):]
+                    if MODEL_ID.fullmatch(pin):
+                        provenance['requested_model'] = pin
+                        provenance['selection_source'] = 'account_default'
+                    break
+
     result_path = output/'result.json'
     result_path.unlink(missing_ok=True)
     started = time.monotonic()
@@ -286,11 +301,14 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
         result = subprocess.run(args+command,input=(json.dumps({'event':'user','message':{'content':prompt}})+'\n'
                    if provider=='antigravity' else prompt if provider == 'codex' or local else None),
             text=True,capture_output=True,timeout=config.get('worker_timeout',900))
+        record_default(result.stderr)
         # docker run propagates the container exit code. 125-127 and a
         # signalled CLI may describe a launcher failure, so keep those uncertain.
         if 0 <= result.returncode < 125:
             worker_active.set(False)
     except subprocess.TimeoutExpired as error:
+        stderr = error.stderr or ''
+        record_default(stderr.decode(errors='replace') if isinstance(stderr,bytes) else stderr)
         for filename, data in (('events.jsonl', error.stdout), ('stderr.log', error.stderr)):
             (evidence/filename).write_bytes(data.encode() if isinstance(data, str) else data or b'')
         if on_usage: on_usage({'usage_unknown':True,'error':'timeout'},time.monotonic()-started)

@@ -40,6 +40,29 @@ class ProfileTests(unittest.TestCase):
             finally:
                 store.db.close()
 
+    def test_default_author_usage_distinguishes_pin_from_reported_model(self):
+        store=Store(':memory:')
+        self.addCleanup(store.db.close)
+        job=store.enqueue('1','example','Default','Task')
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            config=dict(state_dir=folder,proxy_dir=folder,worker_image='worker')
+            for metadata, expected in [('', 'gpt-example'), ('{"type":"turn_context","model":"gpt-resolved"}','gpt-resolved')]:
+                def execute(args, **kwargs):
+                    if args[:2] == ['docker','run']:
+                        self.assertIn('/run/kodi-codex-default.py',args)
+                        (worker_output(args)/'result.json').write_text('{}')
+                    return subprocess.CompletedProcess(args,0,metadata,'kodi-codex-default-pin gpt-example')
+                with patch('kodi.runner.subprocess.run',side_effect=execute):
+                    run_worker(config,root,root,'Task','author','codex',on_usage_event=lambda u,s,m:
+                        store.usage(job['id'],'codex','unknown',u,s,**m))
+                row=store.db.execute('SELECT model,data FROM usage ORDER BY id DESC LIMIT 1').fetchone()
+                self.assertEqual(row['model'],expected)
+                provenance=json.loads(row['data'])['author_provenance']
+                self.assertEqual(provenance['requested_model'],'gpt-example')
+                self.assertEqual(provenance['selection_source'],'account_default')
+                self.assertEqual(provenance['resolved_model'],'gpt-resolved' if metadata else None)
+
     def test_invalid_profiles_fail_before_dispatch(self):
         for value in ({}, {'model':'other-provider','effort':'high'},
                       {'model':'gpt-6-luna','effort':'ultra','supported_efforts':['ultra']},
