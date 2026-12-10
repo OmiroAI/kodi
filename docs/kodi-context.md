@@ -1,9 +1,5 @@
 # Kodi repository context
 
-Read AGENTS.md and docs/operations.md for capability boundaries and exact-commit
-acceptance. Runtime configuration, credentials and production stay outside source.
-Local tests: `python3 -m unittest discover -s tests -v`.
-
 ## Confirmed lessons: GitHub checks and branch identity
 
 - Read paginated REST check runs and commit statuses. GraphQL status rollups can
@@ -33,8 +29,7 @@ Ready-task syncs by board task ID before creating an issue: native tasks do not
 persist the created issue URL, and identical text on different task IDs is
 separate work. Verification: `tests/test_sync.py`.
 
-Source: [routing and sync implementation](https://github.com/OmiroAI/kodi/blob/b54d0f46a30a590d173e6f3f5938f5d3c85621cd/kodi/coordinator.py),
-[routing and repeat-sync regressions](https://github.com/OmiroAI/kodi/blob/b54d0f46a30a590d173e6f3f5938f5d3c85621cd/tests/test_sync.py).
+Source: [routing and repeat-sync regressions](https://github.com/OmiroAI/kodi/blob/b54d0f46a30a590d173e6f3f5938f5d3c85621cd/tests/test_sync.py).
 
 ## Complete candidate and asset review
 
@@ -212,3 +207,7 @@ reads evidence and usage per job while holding the delivery lock. Keep these
 lookups indexed as history grows; full scans delay PR intake. Verify existing
 ledger migration preserves evidence and query plans use indexed searches
 (`tests/test_store_lookup_indexes.py`).
+
+## README introduction
+
+The old lead listed deliverables before identifying Kodi. Check that the opening names the self-hosted coordinator, the issue-to-PR outcome and the human merge decision. [PR feedback](https://github.com/OmiroAI/kodi/pull/138#discussion_r4874637876)

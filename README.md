@@ -1,47 +1,50 @@
 # Kodi
 
-Give Kodi a GitHub issue and it brings back a pull request with a patch, independent test results, a source review and manual checks for the human reviewer. You can also bring an existing PR through the same checks. Each result belongs to a specific commit, so changing the patch means validating the new head.
+**Kodi is a self-hosted coordinator that turns GitHub issues into tested, independently reviewed pull requests using the AI coding agents you choose.** You decide what merges. Production deployment stays with your existing release process.
 
-![Kodi delivery architecture. The native dashboard, GitHub and optional Telegram feed a Python coordinator backed by SQLite. It runs Docker workers through Codex or Antigravity, sends the candidate to offline QA and independent review, and uses a GitHub App to publish for CI and human approval.](docs/kodi-stack.svg)
+Mark an issue `kodi:ready` and Kodi gives a coding agent an isolated checkout. A separate QA host runs your checks, and a different model family reviews the patch against the original request. By the time Kodi asks for your approval, you can inspect the diff, the test results and the review for the same commit. If the patch changes, the new commit goes through validation again.
 
-## Choose where the models run
+Already have a pull request? [Submit the existing PR](docs/shared-workspace.md#submit-an-existing-pr) to put it through the same checks.
 
-Kodi separates the **harness** that gives a model access to the checkout from the **provider** that runs inference. The Codex CLI can call a hosted OpenAI model or reach a local Qwen server through a dedicated socket. Antigravity (`agy`) runs Gemini. Repository settings determine which paths are available.
+## See Kodi in action
 
-| Workflow | What one task looks like |
-| --- | --- |
-| Hosted | Gemini implements a change through Antigravity. Codex reviews the candidate independently. |
-| Hybrid | With planning enabled, Astra inspects the checkout read-only. A simple task goes to local Qwen, with Luna available as a fallback. Moderate and complex tasks go to Terra and Sol. |
-| Local inference | Mark the repository `superprivate`. Qwen can plan and implement locally, and a separately configured local model family reviews. If local review is unavailable, delivery waits. |
-
-The privacy setting covers model access. The board, Git hosting and independent QA remain part of delivery. See the [routing table and fallback rules](docs/coding-routing.md#which-model-handles-my-task).
-
-## Try the dashboard
-
-From a checkout with Python 3.11 or newer, run:
+From a checkout with Python 3.11 or newer, run the dashboard demo:
 
 ```sh
 python3 -m kodi.cli dashboard --demo
 ```
 
-Open **http://127.0.0.1:8810** on the same machine. The demo uses a temporary fictional ledger, so you can explore the board, task details and usage without connecting accounts or starting workers.
+Open **http://127.0.0.1:8810** on the same machine and select a ticket to see its progress and evidence. The demo uses sample data and runs without provider credentials or live workers.
 
-For live work, select a repository on the native board, write the expected outcome and move the draft to **Ready**. You can also label a GitHub issue `kodi:ready` or submit an existing workspace PR. Kodi coordinates the workers and records evidence. The GitHub App publishes candidate changes, GitHub runs required checks, and a human reviews the exact head. Only explicitly enabled repositories enter protected auto-merge.
+## Choose who writes and who reviews
 
-## Use Telegram from your phone
+A repository can use hosted models, local inference, or both. Kodi runs OpenAI models and local Qwen through the Codex CLI. For Gemini it uses Antigravity (`agy`). Both give the coding agent an isolated place to read, edit and test the code.
 
-In your private chat with the configured bot, send a request such as **“Make the search box ignore capitalization”** or record a voice note. Kodi shows a draft or transcript. Pick the repository, check the wording and tap **Create ticket**. If Kodi asks a follow-up, reply to that message to keep the answer on the same ticket.
-
-Send `/prs` to see changes waiting for you. Open the PR, read the summary, try the manual checks and tap **Approve** when you're satisfied with that commit. See [Telegram setup, commands and approval permissions](docs/telegram-control.md).
-
-## Set up your own installation
-
-| I want to… | Start here |
+| If you want to… | How Kodi handles it |
 | --- | --- |
-| Connect GitHub, build worker images and configure the QA host | [Operator guide](docs/operations.md#install-and-configure) |
-| Enable the private dashboard or import an existing board | [Native dashboard](docs/native-dashboard.md#activation) |
-| Register a repository or submit a PR from my checkout | [Shared development workspace](docs/shared-workspace.md) |
-| See which model ran and how many tokens it used | [Usage reporting](docs/operations.md#usage-reporting-semantics) |
-| Trace a workflow to its code and tests | [Architecture map](docs/architecture-map.md) |
+| **Code with Gemini** | Gemini implements through Antigravity. Codex independently reviews the change. |
+| **Use local compute alongside hosted models** | Enable planning and Astra reads the checkout first. Simple changes go to local Qwen, with Luna available as a fallback. Moderate changes go to Terra and complex ones to Sol. |
+| **Keep source away from cloud models** | Mark the repository `superprivate`. Qwen implements locally and can also plan locally. Review requires a second local model family. If it is unavailable, delivery waits. |
+
+The privacy setting governs model access. Git hosting, the board and offline QA still participate in delivery. See the [routing table](docs/coding-routing.md#which-model-handles-my-task) for model settings and fallback conditions.
+
+## From request to merge
+
+![GitHub, the native dashboard and optional Telegram feed Kodi’s Python coordinator and SQLite ledger. An issue goes to a Docker coding worker. An existing PR enters at offline QA. Independent source review, GitHub checks and human approval gate the protected merge.](docs/kodi-stack.svg)
+
+**Start on the board** by choosing a repository, describing the outcome and moving the ticket to **Ready**. Kodi records progress on the ticket and publishes the candidate through its GitHub App. After human approval, Kodi can request a protected merge for repositories where you’ve enabled it.
+
+**Start from your phone** by sending the Telegram bot a message like “Make search ignore capitalization,” or by recording a voice note. Read the draft, choose its repository and tap **Create ticket**. If Kodi needs a detail, reply to its question in the same chat.
+
+When you’re ready to review, send `/prs`. Open the linked change, try the suggested manual checks and tap **Approve** when you’re satisfied with that commit. [Telegram setup and commands](docs/telegram-control.md)
+
+## Run Kodi on your infrastructure
+
+Start with the [operator guide](docs/operations.md#install-and-configure) to connect your GitHub App, build the worker images and configure an independent QA host.
+
+- [Enable the native dashboard](docs/native-dashboard.md#activation) for your own repositories.
+- [Set up a development workspace](docs/shared-workspace.md) to register repositories and submit changes.
+- [Inspect model usage](docs/operations.md#usage-reporting-semantics) by task, provider or day.
+- [Explore the architecture map](docs/architecture-map.md) to trace each workflow to its code and tests.
 
 Kodi is [MIT licensed](LICENSE).
