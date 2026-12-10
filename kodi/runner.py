@@ -89,7 +89,7 @@ def review_workers_stopped(name, qa_host):
     return True
 
 
-def docker_args(config, name, checkout, auth_dir, output_dir, read_only=False, *, coder_skill=False):
+def docker_args(config, name, checkout, auth_dir, output_dir, read_only=False, *, coder_skill=False, inference_socket=None):
     args = ['docker','run','--rm','-i','--name',name,'--network','none',
             '--cpus','1.5','--memory','3g','--memory-swap','3g','--pids-limit','192',
             '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',
@@ -98,8 +98,11 @@ def docker_args(config, name, checkout, auth_dir, output_dir, read_only=False, *
             '--mount',f'type=bind,src={checkout},dst=/workspace'+(',readonly' if read_only else ''),
             '--mount',f'type=bind,src={checkout / ".git"},dst=/workspace/.git,readonly',
             '--mount',f'type=bind,src={auth_dir},dst=/home/worker',
-            '--mount',f'type=bind,src={output_dir},dst=/output',
-            '--mount',f'type=bind,src={config["proxy_dir"]},dst=/run/kodi-proxy,readonly']
+            '--mount',f'type=bind,src={output_dir},dst=/output']
+    if inference_socket:
+        args.extend(['--mount', f'type=bind,src={inference_socket},dst=/run/local-inference.sock,readonly'])
+    else:
+        args.extend(['--mount', f'type=bind,src={config["proxy_dir"]},dst=/run/kodi-proxy,readonly'])
     if coder_skill:
         bundled = Path(__file__).resolve().parent / 'skills' / 'tdd'
         args.extend(['--mount', f'type=bind,src={bundled},dst={TDD_SKILL_DIR},readonly'])
@@ -142,7 +145,7 @@ def run_worker(config, checkout, job_dir, prompt, role, provider, on_usage=None,
             on_usage(data, seconds)
     try:
         if context_revision is not None and (
-                role != 'author' or provider != 'codex' or usage_phase not in ('recovery', 'rebase_conflict_repair')):
+                role != 'author' or provider not in ('codex', 'antigravity', 'qwen') or usage_phase not in ('recovery', 'rebase_conflict_repair')):
             raise ValueError('Committed context is only available for conflict recovery')
         result = _run_worker(config, checkout, job_dir, prompt, role, provider, record,
                              context_revision=context_revision)
@@ -154,6 +157,8 @@ def run_worker(config, checkout, job_dir, prompt, role, provider, on_usage=None,
     finally:
         if on_usage_event:
             data, seconds = observation or [{'usage_unknown':True}, time.monotonic()-started]
+            if provider == 'qwen':
+                data = dict(data, prompt_tokens=data.get('input_tokens'), completion_tokens=data.get('output_tokens'))
             if provenance is not None:
                 data=dict(data, author_provenance=dict(provenance))
             phase = usage_phase or ('review' if role == 'review' else 'coding')
@@ -204,12 +209,23 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
     if role != 'triage' and not config.get('review_reference_in_prompt', False):
         prompt += context_text(checkout, revision=context_revision)
     # Dedicated auth directories contain only this provider's selected login.
-    auth_dir = Path(config['state_dir'])/'auth'/provider
-    auth_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     name = 'kodi-'+role+'-'+job_dir.name
+    local = provider in ('qwen', 'local_review')
+    socket = None
+    if local:
+        prefix = 'local_qwen' if provider == 'qwen' else 'local_review'
+        socket = Path(config[prefix + '_socket'])
+        if not socket.is_absolute() or not socket.is_socket():
+            raise ValueError('Local inference requires a dedicated inference socket')
+        auth_dir = Path(tempfile.mkdtemp(prefix='local-home-', dir=job_dir))
+        (auth_dir / '.codex').mkdir(mode=0o700)
+    else:
+        auth_dir = Path(config['state_dir'])/'auth'/provider
+        auth_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     args = docker_args(config,name,checkout,auth_dir,output,role in ('review', 'triage', 'report'),
+                       inference_socket=socket,
                        coder_skill=role == 'author' and provider == 'codex' and context_revision is None)
-    if provider=='codex':
+    if provider == 'codex' or local:
         selection=config.get('codex_profile') or config.get('selected_coding_profile',{'profile':'legacy'})
         provenance=config.get('author_provenance')
         version_path=output/'codex-version.txt'
@@ -218,9 +234,24 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
         command = ['codex','exec','--ignore-user-config','--ignore-rules',
                    '--dangerously-bypass-approvals-and-sandbox','--ephemeral','--json',
                    '-o','/output/result.json','-']
-        if selection.get('model'):
+        if role == 'triage' and config.get('planning_schema'):
+            (output/'plan-schema.json').write_text(json.dumps(config['planning_schema']))
+            command[2:2] = ['--output-schema', '/output/plan-schema.json']
+        if local:
+            command[2:2] = ['--model', config[prefix + '_model'], '-c', 'model_provider="local_inference"',
+                             '-c', 'model_providers.local_inference.name="Local inference"',
+                             '-c', 'model_providers.local_inference.base_url="http://127.0.0.1:8080/v1"',
+                             '-c', 'model_providers.local_inference.wire_api="responses"']
+            if provider == 'qwen' and config.get('local_qwen_effort'):
+                command[2:2] = ['-c', 'model_reasoning_effort='+json.dumps(config['local_qwen_effort'])]
+            command = ['sh','-c','socat TCP-LISTEN:8080,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/run/local-inference.sock & exec "$@"','local-worker',*command]
+        elif selection.get('model'):
             command[2:2]=['--model',selection['model'],'--config',
                           'model_reasoning_effort='+json.dumps(selection['effort'])]
+        if provenance is not None and not selection.get('model'):
+            helper = Path(__file__).with_name('codex_default.py').resolve()
+            args[-1:-1] = ['--mount', f'type=bind,src={helper},dst=/run/kodi-codex-default.py,readonly']
+            command = ['python3','-I','/run/kodi-codex-default.py',*command]
         if provenance is not None:
             # Probe the executable in the actual worker container, then replace
             # the shell with that same executable. Ticket content stays on stdin.
@@ -231,32 +262,53 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
         command = ['gemini','--approval-mode','yolo','--output-format','json','-p',prompt]
     elif provider=='antigravity':
         model=config.get('antigravity_model',GEMINI_REVIEW_MODELS[0])
-        if role!='review' or not isinstance(model,str) or not model.startswith('gemini-'):
+        if role not in ('author','report','review') or not isinstance(model,str) or not model.startswith('gemini-'):
             raise ValueError('Antigravity reviewer requires a pinned Gemini model')
         command=['agy','--input-format','stream-json','--output-format','stream-json',
                  '--disable-slash-commands','--dangerously-skip-permissions','--model',model,
-                 '--print-timeout',str(config.get('worker_timeout',900))+'s',
-                 '--json-schema',json.dumps(REVIEW_SCHEMA)]
-        session = config.get('review_session')
+                 '--print-timeout',str(config.get('worker_timeout',900))+'s']
+        schema = REVIEW_SCHEMA if role == 'review' else {
+            'type': 'object', 'properties': {
+                **{key: {'type': 'string'} for key in ('summary', 'delivery_status', 'status', 'category',
+                                                       'context', 'question', 'no_change_reason', 'task_type')},
+                **{key: {'type': 'array', 'items': {'type': 'string'}} for key in
+                   ('test_steps', 'acceptance_evidence', 'behavioral_evidence', 'previews')},
+                'no_change': {'type': 'boolean'}}}
+        command.extend(['--json-schema', json.dumps(schema)])
+        session = config.get('review_session') if role == 'review' else None
         if isinstance(session,str) and SESSION_ID.fullmatch(session):
             history = auth_dir/'.gemini/antigravity-cli/conversations'/(session+'.db')
             if not history.is_symlink() and history.is_file():
                 command.extend(['--conversation', session])
     else:
         raise ValueError('Unknown coding harness')
+    def record_default(stderr):
+        if provider == 'codex' and provenance is not None and not selection.get('model'):
+            from .codex_default import MODEL_ID, PIN_MARKER
+            for line in stderr.splitlines():
+                if line.startswith(PIN_MARKER):
+                    pin = line[len(PIN_MARKER):]
+                    if MODEL_ID.fullmatch(pin):
+                        provenance['requested_model'] = pin
+                        provenance['selection_source'] = 'account_default'
+                    break
+
     result_path = output/'result.json'
     result_path.unlink(missing_ok=True)
     started = time.monotonic()
     try:
         worker_active.set(True)
         result = subprocess.run(args+command,input=(json.dumps({'event':'user','message':{'content':prompt}})+'\n'
-                   if provider=='antigravity' else prompt if provider=='codex' else None),
+                   if provider=='antigravity' else prompt if provider == 'codex' or local else None),
             text=True,capture_output=True,timeout=config.get('worker_timeout',900))
+        record_default(result.stderr)
         # docker run propagates the container exit code. 125-127 and a
         # signalled CLI may describe a launcher failure, so keep those uncertain.
         if 0 <= result.returncode < 125:
             worker_active.set(False)
     except subprocess.TimeoutExpired as error:
+        stderr = error.stderr or ''
+        record_default(stderr.decode(errors='replace') if isinstance(stderr,bytes) else stderr)
         for filename, data in (('events.jsonl', error.stdout), ('stderr.log', error.stderr)):
             (evidence/filename).write_bytes(data.encode() if isinstance(data, str) else data or b'')
         if on_usage: on_usage({'usage_unknown':True,'error':'timeout'},time.monotonic()-started)
@@ -278,7 +330,7 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
     (evidence/'events.jsonl').write_text(result.stdout)
     (evidence/'stderr.log').write_text(result.stderr)
     usage={}
-    if provider=='codex':
+    if provider == 'codex' or local:
         for line in result.stdout.splitlines():
             try:
                 event=json.loads(line)
@@ -342,7 +394,7 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
             raise RuntimeError('Antigravity review failed; inspect its local logs')
         value=envelope.get('structured_output')
         if not isinstance(value,dict):
-            raise RuntimeError('Antigravity returned no structured review verdict')
+            raise RuntimeError('Antigravity returned no structured result')
         usage=dict(usage)
         usage.pop('review_session',None)
         if isinstance(conversation,str) and SESSION_ID.fullmatch(conversation) and conversation == envelope.get('conversation_id'):

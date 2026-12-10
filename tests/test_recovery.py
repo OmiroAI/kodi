@@ -179,9 +179,9 @@ class RebaseTests(unittest.TestCase):
         for role, provider, phase in (
                 ('review', 'codex', 'recovery'),
                 ('review', 'codex', 'rebase_conflict_repair'),
-                ('author', 'antigravity', 'rebase_conflict_repair'),
+                ('author', 'gemini', 'rebase_conflict_repair'),
                 ('author', 'codex', 'rebased_candidate_repair'),
-                ('author', 'antigravity', 'recovery'),
+                ('author', 'gemini', 'recovery'),
                 ('author', 'codex', 'coding')):
             with self.subTest(role=role, provider=provider, phase=phase), \
                     patch('kodi.runner._run_worker') as worker:

@@ -64,3 +64,8 @@ Manual verification in disposable state:
 
 Independent exact-commit QA, different-model source review, required GitHub checks
 and human approval remain separate gates. No services or live jobs are resumed.
+
+Repository author selection takes precedence over the default review policy.
+Gemini-authored jobs use Codex. Superprivate jobs require an independent local
+reviewer. See [repository author selection](coding-routing.md#repository-author-selection)
+for the configuration and worker isolation boundary.

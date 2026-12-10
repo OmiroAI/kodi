@@ -1,10 +1,24 @@
 # Kodi
 
-A reusable, operator-controlled development coordinator:
+Kodi coordinates software delivery across coding harnesses and model providers.
+It accepts issues and existing pull requests, runs isolated implementation when
+needed, and checks independent QA, source review, CI and human approval for the
+exact commit before a protected merge. See the [architecture map](docs/architecture-map.md).
 
-Kodi accepts issues and existing pull requests. It runs isolated implementation when needed,
-collects independent QA and source review for the candidate commit, and checks CI
-and human approval before a protected merge. See the [architecture map](docs/architecture-map.md).
+## Hosted, local and hybrid model workflows
+
+A harness gives a model tools to inspect and edit a checkout. Kodi supports
+Antigravity (`agy`) for Gemini and the Codex CLI (`codex exec`) for both hosted
+OpenAI models and locally served Qwen. Operators choose the route per repository.
+
+| Route | Example |
+| --- | --- |
+| Hosted | Gemini implements through Antigravity. Codex independently reviews the change. |
+| Local | In a `superprivate` repository, Qwen can plan and implement through the Codex CLI using a dedicated local inference socket. A second local model family reviews. |
+| Hybrid | Astra plans a cloud-permitted task. For a simple change, local Qwen implements and Codex reviews. Luna can take over if local inference is unavailable and the checkout is clean. |
+
+Planning is opt-in. The [model routing guide](docs/coding-routing.md#which-model-handles-my-task)
+lists the implementation tiers, privacy rules and fallback conditions.
 
 Kodi works with an explicit repository catalog. Its runtime configuration,
 credentials, infrastructure inventory and application deployment integrations
@@ -91,8 +105,8 @@ remain available. Quarantined records require operator investigation; do not
 rewrite an acknowledged payload or copy a ledger instance into an independent
 coordinator. Runtime ledger backups must retain the outbox and instance identity.
 
-Provider credentials and optional local-reviewer endpoints are operator
-configuration. No paid fallback is enabled automatically.
+Operators configure provider credentials, local inference endpoints and routing
+in private configuration. Superprivate jobs require local model access throughout.
 
 ## Public-source boundary
 

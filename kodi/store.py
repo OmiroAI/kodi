@@ -542,6 +542,9 @@ class Store:
         return blockers
 
     def usage(self, job, provider, model, data, seconds, phase="unknown", outcome="unknown"):
+        provenance = data.get('author_provenance') if isinstance(data, dict) else None
+        if provider == 'codex' and isinstance(provenance, dict):
+            model = provenance.get('resolved_model') or provenance.get('requested_model') or model
         with self.db:
             self.db.execute("INSERT INTO usage(job,provider,model,data,seconds,created,phase,outcome) VALUES (?,?,?,?,?,?,?,?)",
                             (job, provider, model, json.dumps(data), seconds, now(), phase, outcome))

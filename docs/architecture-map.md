@@ -1,6 +1,9 @@
 # Kodi architecture map
 
 
+- [Model routing rules](coding-routing.md#which-model-handles-my-task) are enforced by
+  [repository policy](../kodi/model_options.py) and [task planning](../kodi/planning.py).
+  See [routing tests](../tests/test_planning.py) and [worker isolation tests](../tests/test_model_options.py).
 - Coding and repair guidance lives in [delivery](../kodi/delivery.py) and the
   [runner](../kodi/runner.py) mounts the coder skill. See [coding skills and
   evidence](coding-profiles.md#coding-skills-and-evidence) and the

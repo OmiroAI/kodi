@@ -11,6 +11,7 @@ from pathlib import Path
 from .policy import changed_paths_safe
 from .runner import git, run_worker
 from .profiles import author_config
+from .model_options import worker_model
 
 
 from .failures import DeliveryFailure, execute
@@ -42,12 +43,25 @@ def retry(store, job, action, candidate, operation, directory=None, recovery_inp
     return execute(store, job, action, candidate, guarded, recovery_inputs)
 
 
+def repair_worker(config, store, job, *, recovery):
+    from .model_options import bind_author, implementation_selection, implementation_config
+    from .routing import conservative_config
+    owner = bind_author(config, store, job)
+    selection = implementation_selection(store, job)
+    if selection:
+        if owner == 'qwen' and selection['provider'] != owner:
+            raise ValueError('Superprivate repair requires local inference')
+        return selection['provider'], implementation_config(config, selection)
+    if recovery and owner == 'codex':
+        config = author_config(conservative_config(config), store, job['id'], recovery=True)
+    return owner, config
+
+
 def repair_rebase(config, store, job, checkout, base):
     from .worker_lifecycle import worker_active
     worker_active.set(False)
     """Keep the original and resolve only conflicted files in an isolated copy."""
-    from .routing import conservative_config
-    config=author_config(conservative_config(config),store,job['id'],recovery=True)
+    provider, config = repair_worker(config, store, job, recovery=True)
     number = store.reserve_recovery(job['id'], 'rebase', job['commit_sha'], 2)
     key=job['commit_sha'][:12]
     directory = checkout.parent/('rebase-recovery-'+key+'-'+str(number))
@@ -70,8 +84,8 @@ def repair_rebase(config, store, job, checkout, base):
             prompt = rebase_prompt(store.delivery_contract(job['id']), job, paths)
             step_dir=directory/('step-'+str(step));step_dir.mkdir(mode=0o700)
             retry(store,job['id'],'rebase-transport',key+':'+str(number)+':'+str(step),
-                lambda:run_worker(config, repair, step_dir, prompt, 'author', 'codex',
-                    on_usage_event=lambda u,s,m:store.usage(job['id'],'codex',(config.get('codex_profile') or config['selected_coding_profile'])['model'] or 'unknown',u,s,**m),usage_phase='rebase_conflict_repair',
+                lambda:run_worker(config, repair, step_dir, prompt, 'author', provider,
+                    on_usage_event=lambda u,s,m:store.usage(job['id'],provider,worker_model(config,provider),u,s,**m),usage_phase='rebase_conflict_repair',
                     context_revision=base),
                 step_dir/'author-evidence')
             modified = set(git(repair, 'diff', '--name-only', '-z').split('\0'))-{''}
@@ -104,8 +118,7 @@ def repair_rebase(config, store, job, checkout, base):
 def repair_candidate(config, store, job, checkout, feedback):
     from .worker_lifecycle import worker_active
     worker_active.set(False)
-    from .routing import conservative_config
-    config=author_config(conservative_config(config),store,job['id'],recovery=True)
+    provider, config = repair_worker(config, store, job, recovery=True)
     number=store.reserve_recovery(job['id'],'base-repair',job['commit_sha'],2)
     key=job['commit_sha'][:12]
     directory=checkout.parent/('validation-recovery-'+key+'-'+str(number))
@@ -117,8 +130,8 @@ def repair_candidate(config, store, job, checkout, feedback):
         from .learning import promotion_prompt
         prompt += promotion_prompt()
     author,_,_=retry(store,job['id'],'base-repair-transport',key+':'+str(number),
-        lambda:run_worker(config,repair,directory,prompt,'author','codex',
-            on_usage_event=lambda u,s,m:store.usage(job['id'],'codex',(config.get('codex_profile') or config['selected_coding_profile'])['model'] or 'unknown',u,s,**m),usage_phase='rebased_candidate_repair'),
+        lambda:run_worker(config,repair,directory,prompt,'author',provider,
+            on_usage_event=lambda u,s,m:store.usage(job['id'],provider,worker_model(config,provider),u,s,**m),usage_phase='rebased_candidate_repair'),
         directory/'author-evidence')
     author = reconcile_report(config, store, job, repair, directory, author)
     if not isinstance(author,dict) or not isinstance(author.get('test_steps'),list) or not author['test_steps']:
@@ -201,10 +214,10 @@ def reconcile_report(config, store, job, checkout, directory, author):
             'Supply only evidence verified against existing changes; report missing business input or permission blockers honestly.' +
             '\nOriginal requirements:\n' + job['requirements'] +
             '\nPrior report:\n' + json.dumps(author) + '\nExisting changes:\n' + changed)
-        repaired, _, _ = run_worker(config, checkout, directory, prompt, 'report', 'codex',
+        provider, config = repair_worker(config, store, job, recovery=False)
+        repaired, _, _ = run_worker(config, checkout, directory, prompt, 'report', provider,
             usage_phase='author_report_repair',
-            on_usage_event=lambda u, s, m: store.usage(job['id'], 'codex',
-                (config.get('codex_profile') or config.get('selected_coding_profile', {})).get('model') or 'unknown', u, s, **m))
+            on_usage_event=lambda u, s, m: store.usage(job['id'], provider, worker_model(config,provider), u, s, **m))
         if (checkout_identity(checkout) != identity or store.snapshot(job['id']) != snapshot
                 or store.delivery_contract(job['id']) != contract):
             raise ReportFailure(fields)
