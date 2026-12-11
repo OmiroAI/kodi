@@ -6,6 +6,12 @@ import subprocess
 import unittest
 
 
+class DashboardLocalTimeLabelTests(unittest.TestCase):
+    def test_daily_activity_subtitle_identifies_local_dates(self):
+        html = (Path(__file__).resolve().parents[1] / 'kodi/dashboard_static/index.html').read_text()
+        self.assertRegex(html, r'<h2>Daily model activity</h2>\s*<p>Recorded runs by local occurrence date</p>')
+
+
 @unittest.skipUnless(shutil.which('node'), 'Node.js is required for dashboard JavaScript checks')
 class DashboardLocalTimeTests(unittest.TestCase):
     def test_event_dates_and_daily_buckets_follow_each_browser_timezone(self):
