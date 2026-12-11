@@ -5,6 +5,16 @@ const esc = (value) =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
+const localTimestamp = (value) => new Date(value).toLocaleString();
+function localDaily(timestamps) {
+  const counts = new Map();
+  for (const timestamp of timestamps) {
+    const date = new Date(timestamp);
+    const key = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([date, runs]) => ({ date, runs }));
+}
 const num = (value) => (value == null ? 'Unknown' : new Intl.NumberFormat().format(Math.round(value)));
 const seconds = (value) =>
   value >= 3600
@@ -180,8 +190,8 @@ async function loadQuotaOnce() {
       : 'Unavailable';
   }
   if (data.checked_at) {
-    $('quota-time').textContent = 'Checked ' + new Date(data.checked_at).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
-    $('quota-time').title = new Date(data.checked_at).toLocaleString();
+    $('quota-time').textContent = 'Checked ' + localTimestamp(data.checked_at);
+    $('quota-time').title = localTimestamp(data.checked_at);
   }
 }
 async function loadState() {
@@ -320,7 +330,7 @@ async function openDetail(id) {
         detail.events
           .map(
             (e) =>
-              `<div class="event"><strong>${esc(e.kind.replaceAll('_', ' '))}</strong><small>${esc(new Date(e.created).toLocaleString())}${e.sha ? ' · ' + esc(e.sha.slice(0, 7)) : ''}</small>${Object.entries(
+              `<div class="event"><strong>${esc(e.kind.replaceAll('_', ' '))}</strong><small>${esc(localTimestamp(e.created))}${e.sha ? ' · ' + esc(e.sha.slice(0, 7)) : ''}</small>${Object.entries(
                 e.result,
               )
                 .map(([key, value]) => `<p>${esc(key.replaceAll('_', ' '))}: ${esc(value)}</p>`)
@@ -383,16 +393,16 @@ async function loadStats(more = false) {
       metric('Recorded runs', num(data.runs), 'Includes failed and repair runs', '↗') +
       metric('QA runs', num(data.qa_runs), 'Completed recorded QA observations', '✓') +
       metric('Tasks with activity', num(data.task_count), 'Membership is filtered before pagination', '▦');
-    const days = data.daily,
-      max = Math.max(1, ...days.map((day) => Object.values(day.providers).reduce((sum, p) => sum + p.run_count, 0))),
+    const days = localDaily(data.run_timestamps),
+      max = Math.max(1, ...days.map((day) => day.runs)),
       w = 900,
       h = 130,
       gap = days.length ? Math.min(22, (w / days.length) * 0.3) : 0,
       bar = days.length ? (w - gap * (days.length - 1)) / days.length : 0;
     $('chart').innerHTML = days.length
-      ? `<svg viewBox="0 0 940 165" role="img" aria-label="Model runs per day in UTC"><line x1="10" y1="140" x2="920" y2="140" stroke="#e3e9df"/>${days
+      ? `<svg viewBox="0 0 940 165" role="img" aria-label="Model runs per day in your local time"><line x1="10" y1="140" x2="920" y2="140" stroke="#e3e9df"/>${days
           .map((day, i) => {
-            const runs = Object.values(day.providers).reduce((sum, p) => sum + p.run_count, 0),
+            const runs = day.runs,
               height = (runs / max) * h;
             return `<rect class="chart-bar" x="${10 + i * (bar + gap)}" y="${140 - height}" width="${bar}" height="${height}" rx="4"><title>${esc(day.date)}: ${runs} runs</title></rect>${days.length < 15 || i % 5 === 0 ? `<text class="chart-label" x="${10 + i * (bar + gap) + bar / 2}" y="159" text-anchor="middle">${esc(day.date.slice(5))}</text>` : ''}`;
           })

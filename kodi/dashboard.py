@@ -90,7 +90,7 @@ def statistics(store, *, days=7, repo=None, provider=None, offset=0, limit=30, n
         known_tokens += sum(value for value in values if type(value) is int and value >= 0)
         unknown_runs += int(any(type(value) is not int or value < 0 for value in values))
     return {'known_tokens': known_tokens, 'unknown_runs': unknown_runs,
-            'providers': usage_summary(rows), 'daily': [{'date': day, 'providers': usage_summary(items)}
+            'providers': usage_summary(rows), 'run_timestamps': [row['created'] for row in rows], 'daily': [{'date': day, 'providers': usage_summary(items)}
             for day, items in sorted(daily.items())], 'tasks': task_rows, 'task_count': len(ids),
             'next_offset': offset+limit if offset+limit < len(ids) else None,
             'runs': len(rows), 'qa_runs': sum(c['qa_runs'] for c in counts.values()),

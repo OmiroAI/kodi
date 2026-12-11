@@ -140,6 +140,9 @@ class NativeDashboardTests(unittest.TestCase):
         self.assertEqual(result['tasks'][0]['id'], jobs[1]['id'])
         self.assertEqual(result['next_offset'], 1)
         self.assertIsNone(result['providers']['codex']['total_tokens'])
+        self.assertEqual(result['run_timestamps'], [(end-timedelta(days=1)).isoformat(),
+                                                    (end-timedelta(days=2)).isoformat(),
+                                                    (end-timedelta(days=2,hours=-1)).isoformat()])
         self.assertEqual(result['known_tokens'], 24)
         self.assertEqual(result['unknown_runs'], 1)
         self.assertEqual(result['qa_runs'], 1)
