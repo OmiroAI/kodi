@@ -43,6 +43,119 @@ class NativeDashboardTests(unittest.TestCase):
         self.assertNotIn('Only the first', reopened.request('/tasks/'+second['id'])['description'])
         self.assertEqual(reopened.request('/tasks/'+second['id'])['title'], 'Second ticket')
 
+    def test_draft_creation_during_delivery_and_busy_feedback(self):
+        from kodi.delivery_lock import acquire
+        with acquire(self.config['state_dir'], 'conflicting delivery'):
+            task = self.draft('Independent draft')
+            with self.assertRaises(BlockingIOError):
+                self.app.mutate('/api/tasks/'+task['id']+'/stage', {'stage': 'Ready'})
+        self.assertEqual(self.app.state()['tasks'][0]['stage'], 'Backlog')
+
+    def test_ready_move_during_check_poll_and_single_intake(self):
+        task = self.draft()
+        other = self.c.store.enqueue('other', 'project', 'Other', 'Other requirements')
+        self.c.store.update(other['id'], state='ci_pending', commit_sha='a'*40, pr_url='https://github.com/ExampleOrg/project/pull/1')
+        entered, resume = threading.Event(), threading.Event()
+        errors = []
+        def poll():
+            from kodi.delivery_lock import acquire
+            c = Coordinator(self.config)
+            try:
+                with acquire(self.config['state_dir'], 'check polling') as lock:
+                    c._delivery_handle = lock
+                    with patch.object(c.store, 'gate', return_value=True), patch.object(c, 'poll_check_outcome', side_effect=lambda job: (entered.set(), resume.wait(5), ('pending', {}))[2]), patch('kodi.coordinator.github.pull', return_value={'state': 'OPEN', 'headRefOid': 'a'*40}):
+                        c.finish_check(c.store.get(other['id']))
+            except Exception as error:
+                errors.append(error)
+            finally:
+                c.store.db.close()
+        thread = threading.Thread(target=poll)
+        thread.start()
+        try:
+            self.assertTrue(entered.wait(5))
+            self.app.mutate('/api/tasks/'+task['id']+'/stage', {'stage': 'Ready'})
+            self.assertEqual(next(t for t in self.app.state()['tasks'] if t['id'] == task['id'])['stage'], 'Ready')
+        finally:
+            resume.set()
+            thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        with patch('kodi.coordinator.github.authenticated', return_value=True), patch('kodi.coordinator.github.issues', return_value=[]), patch('kodi.coordinator.github.create_issue', return_value='https://github.com/ExampleOrg/project/issues/1'):
+            self.c.sync()
+            self.c.sync()
+        self.assertEqual(self.c.store.db.execute('SELECT COUNT(*) FROM jobs WHERE board_id=?', (task['id'],)).fetchone()[0], 1)
+
+    def test_stale_failed_poll_writes_no_failure(self):
+        from kodi.delivery_lock import acquire
+        self.config['repos']['project']['qa_suite'] = 'system'
+        job = self.c.store.enqueue('poll', 'project', 'Poll', 'Requirements')
+        self.c.store.update(job['id'], state='ci_pending', commit_sha='a'*40, pr_url='https://github.com/ExampleOrg/project/pull/1')
+        def failed(*args, **kwargs):
+            self.c.store.update(job['id'], state='paused')
+            kwargs['diagnostics']['failure_signal'] = 'unknown'
+            return 'failed'
+        with acquire(self.config['state_dir'], 'poll') as lock:
+            self.c._delivery_handle = lock
+            with patch.object(self.c.store, 'gate', return_value=True), patch('kodi.coordinator.github.pull', return_value={'state': 'OPEN', 'headRefOid': 'a'*40}), patch('kodi.coordinator.github.check_outcome', side_effect=failed):
+                self.c.finish_check(self.c.store.get(job['id']))
+        self.assertEqual(self.c.store.get(job['id'])['state'], 'paused')
+        self.assertEqual(self.c.store.db.execute("SELECT COUNT(*) FROM evidence WHERE job=? AND kind='failure:ci'", (job['id'],)).fetchone()[0], 0)
+
+    def test_later_check_snapshot_is_refreshed(self):
+        first = self.c.store.enqueue('first', 'project', 'First', 'Requirements')
+        second = self.c.store.enqueue('second', 'project', 'Second', 'Requirements')
+        for job in (first, second):
+            self.c.store.update(job['id'], state='ci_pending', commit_sha='a'*40, pr_url='https://github.com/ExampleOrg/project/pull/1')
+        def finish(job):
+            if job['id'] == first['id']:
+                self.c.store.update(second['id'], state='paused')
+            else:
+                raise RuntimeError('stale job processed')
+        with patch('kodi.coordinator.github.authenticated', return_value=True), patch.object(self.c, 'finish_check', side_effect=finish), patch.object(self.c, 'block_merge') as block:
+            self.c.finish_checks()
+        block.assert_not_called()
+        self.assertEqual(self.c.store.get(second['id'])['state'], 'paused')
+
+    def test_busy_action_returns_http_waiting_feedback(self):
+        from kodi.delivery_lock import acquire
+        task = self.draft()
+        token = 'x'*40
+        server = ThreadingHTTPServer(('127.0.0.1', 0), handler(self.app, token))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = 'http://127.0.0.1:%s/api/tasks/%s/stage' % (server.server_port, task['id'])
+        request = Request(url, data=json.dumps({'stage': 'Ready'}).encode(),
+                          headers={'Content-Type': 'application/json', 'X-Kodi-Token': token})
+        with acquire(self.config['state_dir'], 'conflicting update'):
+            with self.assertRaises(HTTPError) as response:
+                urlopen(request)
+            self.assertEqual(response.exception.code, 409)
+            self.assertIn('wait', json.load(response.exception)['error'])
+        with urlopen(request) as response:
+            self.assertEqual(response.status, 200)
+        self.assertEqual(next(t for t in self.app.state()['tasks'] if t['id'] == task['id'])['stage'], 'Ready')
+
+    def test_ready_job_dispatches_once_after_capacity_frees(self):
+        task = self.draft()
+        self.app.mutate('/api/tasks/'+task['id']+'/stage', {'stage': 'Ready'})
+        with patch('kodi.coordinator.github.authenticated', return_value=True), patch('kodi.coordinator.github.issues', return_value=[]), patch('kodi.coordinator.github.create_issue', return_value='https://github.com/ExampleOrg/project/issues/1'):
+            self.c.sync()
+        job = self.c.store.db.execute('SELECT * FROM jobs WHERE board_id=?', (task['id'],)).fetchone()
+        busy = self.c.store.enqueue('busy', 'other', 'Busy', 'Requirements')
+        self.c.store.update(busy['id'], state='coding')
+        self.config['capacity'] = {'stages': {'coding': 1}}
+        self.c._control_cycle = True
+        with patch.object(self.c, 'finish_prs'), patch.object(self.c, 'sync'), patch.object(self.c, 'finish_checks'), patch.object(self.c, 'request_reviews'), patch.object(self.c, 'maintain_merges'), patch.object(self.c, 'dispatch') as dispatch:
+            self.c._tick()
+            dispatch.assert_not_called()
+            self.assertEqual(self.c.store.get(job['id'])['state'], 'queued')
+            self.c.store.update(busy['id'], state='done')
+            self.c._tick()
+            self.c._tick()
+            self.assertEqual(dispatch.call_count, 1)
+            self.assertEqual(dispatch.call_args.args[0]['id'], job['id'])
+
     def test_ready_uses_existing_scheduler_intake(self):
         task = self.draft()
         self.app.mutate('/api/tasks/'+task['id']+'/stage', {'stage': 'Ready'})

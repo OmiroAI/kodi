@@ -1,5 +1,5 @@
 """Small authenticated operator dashboard over Kodi's existing task and job ledger."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -194,7 +194,7 @@ class Dashboard:
             raise ValueError('Supply a title of 1–60 characters, a repository and a description')
 
     def mutate(self, path, value):
-        with coordinator(self.config) as c, acquire(self.config['state_dir'], 'dashboard operator action'):
+        with coordinator(self.config) as c, (nullcontext() if path == '/api/tasks' else acquire(self.config['state_dir'], 'dashboard operator action')):
             settings = c.config['board']
             if path == '/api/tasks':
                 self.validate_editor(value)
@@ -319,6 +319,8 @@ def handler(app, token):
                 self.reply(200, result)
             except (ValueError, KeyError, TypeError) as error:
                 self.reply(409, {'error': str(error)[:500]})
+            except BlockingIOError:
+                self.reply(409, {'error': 'Another delivery operation is in progress; wait for it to finish and retry.'})
             except RuntimeError:
                 self.reply(409, {'error': 'Delivery is busy or the checkpoint changed; refresh and inspect again'})
             except Exception:

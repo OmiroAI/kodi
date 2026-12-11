@@ -1141,7 +1141,10 @@ class Coordinator:
 
     def finish_checks(self):
         if not github.authenticated(): return
-        for job in self.store.db.execute("SELECT * FROM jobs WHERE state IN ('ci_pending','ci_failed')").fetchall():
+        for row in self.store.db.execute("SELECT id FROM jobs WHERE state IN ('ci_pending','ci_failed')").fetchall():
+            job = self.store.get(row['id'])
+            if not job or job['state'] not in ('ci_pending', 'ci_failed'):
+                continue
             try:
                 self.finish_check(job)
             except Exception as error:
@@ -1161,7 +1164,33 @@ class Coordinator:
         if job['state']=='ci_failed':
             self.release_failed_maintenance(job,pr)
         if not self.store.gate(job['id'],job['commit_sha']): return
-        outcome=self.check_outcome(job)
+        # Network polling is read-only. Release the delivery slot so unrelated
+        # board actions can proceed, then discard results if the job changed.
+        handle = getattr(self, '_delivery_handle', None)
+        if handle:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_UN)
+            error = None
+            try:
+                outcome, diagnostics = self.poll_check_outcome(job)
+            except Exception as exc:
+                error = exc
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_EX)
+                from .delivery_lock import describe
+                describe(handle, 'reconcile GitHub checks')
+            current = self.store.get(job['id'])
+            if not current or dict(current) != dict(job):
+                return
+            if self.store.db.execute("SELECT 1 FROM invocations WHERE job=? AND status='running'", (job['id'],)).fetchone():
+                return
+            if not self.store.gate(job['id'], job['commit_sha']):
+                return
+            if error:
+                raise error
+            self.record_check_failure(job, outcome, diagnostics)
+        else:
+            outcome=self.check_outcome(job)
         if outcome=='failed':
             if job['state'] != 'ci_failed':
                 self.store.update(job['id'],state='ci_failed',error='GitHub CI failed; inspecting checks for a repairable diagnostic.')
@@ -1204,18 +1233,25 @@ class Coordinator:
                 record_failure(self.store,job['id'],'ci',job['commit_sha'],DeliveryFailure())
         return passed
 
-    def check_outcome(self, job):
-        from .failures import latest
+    def poll_check_outcome(self, job):
         repo=self.config['repos'][job['repo']]
         diagnostics={}
         outcome=github.check_outcome(job['pr_url'],job['commit_sha'],self.required_checks(job),
                                     allowed_skipped=repo.get('allowed_skipped_checks',[]), diagnostics=diagnostics)
+        return outcome, diagnostics
+
+    def check_outcome(self, job):
+        outcome, diagnostics = self.poll_check_outcome(job)
+        self.record_check_failure(job, outcome, diagnostics)
+        return outcome
+
+    def record_check_failure(self, job, outcome, diagnostics):
+        from .failures import latest
         if outcome=='failed':
             signal=diagnostics.get('failure_signal','unknown')
             previous=latest(self.store,job['id'],'ci',job['commit_sha'])
             if not previous or previous.get('reason')!=signal:
                 record_failure(self.store,job['id'],'ci',job['commit_sha'],DeliveryFailure(signal))
-        return outcome
 
     def release_failed_maintenance(self, job, pr):
         # A completed check is not proof that a previous remote write settled.
