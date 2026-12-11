@@ -3,7 +3,9 @@
 Select `"board_backend": "native"` as in the [example configuration](../examples/config.json).
 Kodi serves a buildless HTML/CSS/JavaScript interface from Python. The board
 uses the SQLite ledger, scheduler and acceptance gates. Drafts,
-filters, blockers, evidence, capacity and usage are native views. Scope edits are audited; active work needs a follow-up.
+filters, blockers, evidence, capacity and usage are native views. Event and quota
+timestamps use the viewer’s browser time zone, and the usage chart groups runs by
+local calendar day. Stored timestamps and elapsed durations are unchanged. Scope edits are audited; active work needs a follow-up.
 
 For accepted native tasks, worker admission reads the job stage and scope from the ledger.
 The card remains the input for unsubmitted drafts. Use job controls to pause or resume accepted work.
