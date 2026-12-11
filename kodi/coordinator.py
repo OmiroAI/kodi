@@ -1161,7 +1161,32 @@ class Coordinator:
         if job['state']=='ci_failed':
             self.release_failed_maintenance(job,pr)
         if not self.store.gate(job['id'],job['commit_sha']): return
-        outcome=self.check_outcome(job)
+        # Network polling is read-only. Release the delivery slot so unrelated
+        # board actions can proceed, then discard results if the job changed.
+        handle = getattr(self, '_delivery_handle', None)
+        if handle:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_UN)
+            error = None
+            try:
+                outcome = self.check_outcome(job)
+            except Exception as exc:
+                error = exc
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_EX)
+                from .delivery_lock import describe
+                describe(handle, 'reconcile GitHub checks')
+            current = self.store.get(job['id'])
+            if not current or dict(current) != dict(job):
+                return
+            if self.store.db.execute("SELECT 1 FROM invocations WHERE job=? AND status='running'", (job['id'],)).fetchone():
+                return
+            if not self.store.gate(job['id'], job['commit_sha']):
+                return
+            if error:
+                raise error
+        else:
+            outcome=self.check_outcome(job)
         if outcome=='failed':
             if job['state'] != 'ci_failed':
                 self.store.update(job['id'],state='ci_failed',error='GitHub CI failed; inspecting checks for a repairable diagnostic.')

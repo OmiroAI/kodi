@@ -43,6 +43,48 @@ class NativeDashboardTests(unittest.TestCase):
         self.assertNotIn('Only the first', reopened.request('/tasks/'+second['id'])['description'])
         self.assertEqual(reopened.request('/tasks/'+second['id'])['title'], 'Second ticket')
 
+    def test_draft_creation_during_delivery_and_busy_feedback(self):
+        from kodi.delivery_lock import acquire
+        with acquire(self.config['state_dir'], 'conflicting delivery'):
+            task = self.draft('Independent draft')
+            with self.assertRaises(BlockingIOError):
+                self.app.mutate('/api/tasks/'+task['id']+'/stage', {'stage': 'Ready'})
+        self.assertEqual(self.app.state()['tasks'][0]['stage'], 'Backlog')
+
+    def test_ready_move_during_check_poll_and_single_intake(self):
+        task = self.draft()
+        other = self.c.store.enqueue('other', 'project', 'Other', 'Other requirements')
+        self.c.store.update(other['id'], state='ci_pending', commit_sha='a'*40, pr_url='https://github.com/ExampleOrg/project/pull/1')
+        entered, resume = threading.Event(), threading.Event()
+        errors = []
+        def poll():
+            from kodi.delivery_lock import acquire
+            c = Coordinator(self.config)
+            try:
+                with acquire(self.config['state_dir'], 'check polling') as lock:
+                    c._delivery_handle = lock
+                    with patch.object(c.store, 'gate', return_value=True), patch.object(c, 'check_outcome', side_effect=lambda job: (entered.set(), resume.wait(5), 'pending')[2]), patch('kodi.coordinator.github.pull', return_value={'state': 'OPEN', 'headRefOid': 'a'*40}):
+                        c.finish_check(c.store.get(other['id']))
+            except Exception as error:
+                errors.append(error)
+            finally:
+                c.store.db.close()
+        thread = threading.Thread(target=poll)
+        thread.start()
+        try:
+            self.assertTrue(entered.wait(5))
+            self.app.mutate('/api/tasks/'+task['id']+'/stage', {'stage': 'Ready'})
+            self.assertEqual(next(t for t in self.app.state()['tasks'] if t['id'] == task['id'])['stage'], 'Ready')
+        finally:
+            resume.set()
+            thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        with patch('kodi.coordinator.github.authenticated', return_value=True), patch('kodi.coordinator.github.issues', return_value=[]), patch('kodi.coordinator.github.create_issue', return_value='https://github.com/ExampleOrg/project/issues/1'):
+            self.c.sync()
+            self.c.sync()
+        self.assertEqual(self.c.store.db.execute('SELECT COUNT(*) FROM jobs WHERE board_id=?', (task['id'],)).fetchone()[0], 1)
+
     def test_ready_uses_existing_scheduler_intake(self):
         task = self.draft()
         self.app.mutate('/api/tasks/'+task['id']+'/stage', {'stage': 'Ready'})
