@@ -1097,6 +1097,11 @@ class Coordinator:
             except Exception:
                 self.store.update(job_id,state='blocked',error='Base update conflict recovery failed; inspect preserved checkouts')
                 raise RuntimeError('Base update conflict recovery failed; inspect preserved checkouts') from None
+        return self.validate_repaired_candidate(job, checkout, base, author, repair_provider)
+
+    def validate_repaired_candidate(self, job, checkout, base, author, repair_provider):
+        job_id = job['id']
+        repo = self.config['repos'][job['repo']]
         for repair_round in range(3):
             if job['external_id'].startswith('learning:'):
                 paths = [p for p in git(checkout, 'diff', '--name-only', '-z', base, 'HEAD').split('\0') if p]
@@ -1143,6 +1148,8 @@ class Coordinator:
                 self.block_merge(job,error)
 
     def finish_check(self, job):
+        if self.store.db.execute("SELECT 1 FROM invocations WHERE job=? AND status='running'", (job['id'],)).fetchone():
+            return
         pr=github.pull(job['pr_url'])
         if pr['state']!='OPEN':
             self.finish_pr(job,pr['state'])
@@ -1156,8 +1163,11 @@ class Coordinator:
         if not self.store.gate(job['id'],job['commit_sha']): return
         outcome=self.check_outcome(job)
         if outcome=='failed':
-            self.store.update(job['id'],state='ci_failed',error='GitHub CI completed unsuccessfully; rerun checks on the same commit to recover.')
+            if job['state'] != 'ci_failed':
+                self.store.update(job['id'],state='ci_failed',error='GitHub CI failed; inspecting checks for a repairable diagnostic.')
             self.release_failed_maintenance(job,pr)
+            from .ci_repair import schedule
+            schedule(self, self.store.get(job['id']), pr)
             return
         if outcome=='passed':
             pr=github.pull(job['pr_url'])
@@ -1590,6 +1600,9 @@ class Coordinator:
                 current = worker.store.get(job['id'])
                 with worker.store.write(job['id']): pass
                 if stage == 'coding': worker.process(current)
+                elif stage == 'ci_repair':
+                    from .ci_repair import repair
+                    repair(worker, current)
                 elif stage == 'checkpoint': worker.resume_checkpoint(current)
                 elif stage == 'review_retry': worker.resume_review(current)
                 else: worker.refresh_base(job['id'])

@@ -134,10 +134,24 @@ def _submit(c, repo_key, workspace, pr_url, title, requirements, author, deliver
     existing = c.store.db.execute('SELECT * FROM jobs WHERE pr_url=? OR external_id=?',
                                 (pr_url, pr_url)).fetchone()
     if existing:
-        if existing['repo'] != repo_key or existing['branch'] != branch:
+        if existing['repo'] != repo_key or c.job_branch(existing) != branch:
             raise RuntimeError('PR is already tracked by another delivery; use that job')
         if existing['state'] in ('done', 'cancelled'):
             raise RuntimeError('This submission is terminal; inspect its existing job')
+        if existing['external_id'] != pr_url:
+            previous = existing['commit_sha']
+            if c.store.delivery_ownership(existing)['active']:
+                raise SubmissionBusy('Tracked task has unresolved merge ownership')
+            if (existing['state'] not in ('blocked', 'ci_failed', 'ci_pending') or
+                    existing['requirements'] != requirements or existing['pr_url'] != pr_url or
+                    not previous or subprocess.run(['git', 'merge-base', '--is-ancestor', previous, sha],
+                                                  cwd=workspace).returncode):
+                raise RuntimeError('Tracked task requires its original scope and a forward-only PR update')
+            if c.store.db.execute("SELECT 1 FROM capacity_claims WHERE job=? AND released IS NULL", (existing['id'],)).fetchone():
+                raise SubmissionBusy('Tracked job has an unreleased capacity claim')
+            if c.store.db.execute("SELECT 1 FROM invocations WHERE job=? AND status='running'",
+                                  (existing['id'],)).fetchone():
+                raise SubmissionBusy('Tracked job has a running invocation')
         prior = c.store.db.execute("SELECT data FROM evidence WHERE job=? AND sha=? AND kind='author' ORDER BY id DESC LIMIT 1",
                                    (existing['id'], sha)).fetchone()
         if (existing['commit_sha'] == sha and existing['state'] in ('ci_pending', 'human_review')

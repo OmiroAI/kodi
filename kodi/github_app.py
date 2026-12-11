@@ -50,6 +50,8 @@ def token():
         permissions={'contents':'write','issues':'write','pull_requests':'write','statuses':'write'}
         if installation.get('permissions',{}).get('checks') in ('read','write'):
             permissions['checks']='read'
+        if installation.get('permissions',{}).get('actions') in ('read','write'):
+            permissions['actions']='read'
         request=Request(installation_url+'/access_tokens',
             data=json.dumps({'repositories':repository_scope(config),'permissions':permissions}).encode(),
             headers=headers)

@@ -86,7 +86,7 @@ python3 scripts/protect_check_source.py --repository ExampleOrg/project \
 
 This updates an already configured protection rule. The coordinator never grants
 itself access or changes protections. Its read-only check inspection uses REST
-check runs and statuses, without requiring Actions workflow access.
+check runs and statuses. Published CI repair additionally reads failed job logs with optional Actions read access. Include the build job name in the repository’s required checks to enable diagnostic repair for that job.
 
 The publisher App authors PRs so a separate human can approve. If Telegram human
 approval is explicitly enabled, the matching host owner GitHub login may submit

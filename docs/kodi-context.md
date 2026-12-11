@@ -211,3 +211,5 @@ ledger migration preserves evidence and query plans use indexed searches
 ## README introduction
 
 Open with the Kanban board, the card-to-PR workflow and the human merge decision. Remove superseded design briefs from the live docs. [PR feedback](https://github.com/OmiroAI/kodi/pull/138#discussion_r4874637876)
+
+Check required-run identity before CI repair. Exercise restart budgets. [PR #141](https://github.com/OmiroAI/kodi/pull/141)
