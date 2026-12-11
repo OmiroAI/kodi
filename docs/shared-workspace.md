@@ -181,3 +181,17 @@ A stale submission with unchanged ownership and no outstanding capacity claim is
 marked blocked with the failed stage. Inspect it before resubmitting.
 
 If workspace submission reports that a previous stage has no recorded result, inspect the worker and its reservation before retrying. An interrupted reservation can block replay even on the first attempt.
+
+### Repair a failed published build
+
+When a GitHub Actions job fails on a Kodi-authored PR, Kodi can use a compiler
+location or failing test name to repair the candidate. The GitHub App needs
+Actions read access for job logs. Unclassified failures stay available for a
+same-commit CI rerun. Automatic code repair is limited to two attempts per
+delivery. Each repair goes through independent QA and source review before Kodi
+updates the existing PR with a lease on its recorded head.
+
+If you have already pushed a correction to the same branch, submit the clean
+checkout through the existing PR intake with the original task requirements.
+Kodi can revalidate a forward update on an issue-backed task branch and retain
+the original job. CI and human approval are checked against the new commit.

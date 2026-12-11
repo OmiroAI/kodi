@@ -15,3 +15,7 @@ The Python coordinator reads operator policy and persists jobs, claims, evidence
 | Repository learning | [Learning](../kodi/learning.py), [workspace](../kodi/workspace.py) | [Verified batches](../tests/test_learning_batches.py), [fairness](../tests/test_learning_schedule.py) | [Runtime verification](learning-runtime-verification.md), [reviewed repository lessons](kodi-context.md) |
 
 The [workflow simplification proposal](proposals/workflow-simplification.md) distinguishes current behavior from further design work. Contributor publication rules are in [AGENTS.md](../AGENTS.md) and the [public release guide](public-release.md).
+
+Published CI diagnostics and bounded repairs belong to [ci_repair.py](../kodi/ci_repair.py).
+See the [workspace recovery guide](shared-workspace.md#repair-a-failed-published-build)
+and [diagnostic tests](../tests/test_ci_repair.py).

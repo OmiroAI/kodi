@@ -278,6 +278,21 @@ class SubmissionTests(unittest.TestCase):
             self.submit()
         self.qa.assert_not_called()
 
+    def test_issue_backed_repair_keeps_job_and_revalidates_new_head(self):
+        job = self.c.store.enqueue('issue:7', 'project', 'Workspace fix', 'Fix the reported failure')
+        branch = self.c.job_branch(job)
+        git_at(self.workspace, 'branch', '-m', branch)
+        self.pr['headRefName'] = branch
+        self.c.store.update(job['id'], state='blocked', pr_url=URL,
+                            commit_sha=git_at(self.workspace, 'rev-parse', 'HEAD^'))
+        with self.assertRaisesRegex(RuntimeError, 'original scope'):
+            self.submit(requirements='Changed scope')
+        result = self.submit()
+        self.assertEqual((result['id'], result['commit_sha']), (job['id'], self.sha))
+        self.qa.assert_called_once()
+        self.review.assert_called_once()
+        self.refresh.assert_called_once()
+
     def test_released_maintenance_does_not_block_unrelated_submission(self):
         other = self.c.store.enqueue('other', 'project', 'Other', 'Other requirements')
         self.c.store.update(other['id'], state='blocked')
