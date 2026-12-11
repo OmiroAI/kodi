@@ -140,6 +140,8 @@ def _submit(c, repo_key, workspace, pr_url, title, requirements, author, deliver
             raise RuntimeError('This submission is terminal; inspect its existing job')
         if existing['external_id'] != pr_url:
             previous = existing['commit_sha']
+            if c.store.delivery_ownership(existing)['active']:
+                raise SubmissionBusy('Tracked task has unresolved merge ownership')
             if (existing['state'] not in ('blocked', 'ci_failed', 'ci_pending') or
                     existing['requirements'] != requirements or existing['pr_url'] != pr_url or
                     not previous or subprocess.run(['git', 'merge-base', '--is-ancestor', previous, sha],

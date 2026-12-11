@@ -293,6 +293,27 @@ class SubmissionTests(unittest.TestCase):
         self.review.assert_called_once()
         self.refresh.assert_called_once()
 
+    def test_issue_backed_repair_rejects_drift_and_active_ownership(self):
+        job = self.c.store.enqueue('issue:8', 'project', 'Workspace fix', 'Fix the reported failure')
+        branch = self.c.job_branch(job)
+        git_at(self.workspace, 'branch', '-m', branch)
+        self.pr['headRefName'] = branch
+        self.c.store.update(job['id'], state='paused', pr_url=URL, commit_sha=self.sha)
+        with self.assertRaisesRegex(RuntimeError, 'original scope'):
+            self.submit()
+        self.c.store.update(job['id'], state='blocked', commit_sha='a' * 40)
+        with self.assertRaisesRegex(RuntimeError, 'forward-only'):
+            self.submit()
+        self.c.store.update(job['id'], commit_sha=self.sha)
+        self.c.store.evidence(job['id'], self.sha, 'merge_uncertain', {'operation':'branch_update'})
+        with self.assertRaisesRegex(RuntimeError, 'Tracked task'):
+            self.submit()
+        self.c.store.evidence(job['id'], self.sha, 'merge_settled', {})
+        self.c.store.begin_invocation(job['id'], 'base')
+        with self.assertRaisesRegex(RuntimeError, 'running invocation'):
+            self.submit()
+        self.qa.assert_not_called()
+
     def test_released_maintenance_does_not_block_unrelated_submission(self):
         other = self.c.store.enqueue('other', 'project', 'Other', 'Other requirements')
         self.c.store.update(other['id'], state='blocked')

@@ -54,3 +54,26 @@ class PublishedBuildDiagnosticTests(unittest.TestCase):
             self.assertEqual(capacity.call_args.args[1:4], (1,'coding','qwen'))
             c.validate_repaired_candidate.assert_called_once_with(
                 job, c.validate_merge_head.return_value, 'base', {'test_steps':['test']}, 'qwen')
+
+    def test_exhausted_budget_survives_reopen_and_new_candidate(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import Mock
+        from kodi.store import Store
+        from kodi.ci_repair import schedule
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'store.sqlite'
+            store = Store(path)
+            job = store.enqueue('issue:7', 'project', 'title', 'goal')
+            for _ in range(2):
+                store.reserve_recovery(job['id'], 'published-ci-repair', 'delivery', 2)
+            store.update(job['id'], state='ci_failed', commit_sha='new', pr_url='pr')
+            store.evidence(job['id'], 'new', 'submission', {'head':'new','pr_url':'pr'})
+            store.db.close()
+            store = Store(path)
+            self.addCleanup(store.db.close)
+            c = Mock(config={'repos':{'project':{'enabled':True}}}, store=store)
+            c.dependency_blockers.return_value = []
+            schedule(c, store.get(job['id']), {'autoMergeRequest':None})
+            c.dispatch.assert_not_called()
+            self.assertIn('budget exhausted', store.get(job['id'])['error'])
