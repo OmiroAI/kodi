@@ -186,7 +186,7 @@ If workspace submission reports that a previous stage has no recorded result, in
 
 When a GitHub Actions job fails on a Kodi-authored PR, Kodi can use a compiler
 location or failing test name to repair the candidate. The GitHub App needs
-Actions read access for job logs. Unclassified failures stay available for a
+Actions read access for job logs. The board identifies dependency rate limits, runner failures, unreadable logs, or an inconclusive diagnostic. Only a failed configured required check can trigger code repair. Unclassified failures stay available for a
 same-commit CI rerun. Automatic code repair is limited to two attempts per
 delivery. Each repair goes through independent QA and source review before Kodi
 updates the existing PR with a lease on its recorded head.

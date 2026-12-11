@@ -145,6 +145,8 @@ def _submit(c, repo_key, workspace, pr_url, title, requirements, author, deliver
                     not previous or subprocess.run(['git', 'merge-base', '--is-ancestor', previous, sha],
                                                   cwd=workspace).returncode):
                 raise RuntimeError('Tracked task requires its original scope and a forward-only PR update')
+            if c.store.db.execute("SELECT 1 FROM capacity_claims WHERE job=? AND released IS NULL", (existing['id'],)).fetchone():
+                raise SubmissionBusy('Tracked job has an unreleased capacity claim')
             if c.store.db.execute("SELECT 1 FROM invocations WHERE job=? AND status='running'",
                                   (existing['id'],)).fetchone():
                 raise SubmissionBusy('Tracked job has a running invocation')

@@ -1163,17 +1163,11 @@ class Coordinator:
         if not self.store.gate(job['id'],job['commit_sha']): return
         outcome=self.check_outcome(job)
         if outcome=='failed':
-            self.store.update(job['id'],state='ci_failed',error='GitHub CI completed unsuccessfully; rerun checks on the same commit to recover.')
+            if job['state'] != 'ci_failed':
+                self.store.update(job['id'],state='ci_failed',error='GitHub CI failed; inspecting checks for a repairable diagnostic.')
             self.release_failed_maintenance(job,pr)
-            if (job['external_id'] != job['pr_url'] and pr.get('autoMergeRequest', True) is None and
-                    self.config['repos'][job['repo']].get('enabled', True) and
-                    not self.store.db.execute("SELECT 1 FROM invocations WHERE job=? AND stage='ci_repair' AND (candidate=? OR status='running')",
-                                              (job['id'], job['commit_sha'])).fetchone()):
-                from .ci_repair import diagnostic
-                feedback = diagnostic(self, job)
-                if feedback:
-                    self.store.evidence(job['id'], job['commit_sha'], 'ci_diagnostic', {'message': feedback})
-                    self.dispatch(self.store.get(job['id']), 'ci_repair')
+            from .ci_repair import schedule
+            schedule(self, self.store.get(job['id']), pr)
             return
         if outcome=='passed':
             pr=github.pull(job['pr_url'])
