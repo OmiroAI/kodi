@@ -277,7 +277,7 @@ def handler(app, token):
 
         def do_GET(self):
             parsed = urlsplit(self.path)
-            assets = {'/': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/style.css': ('style.css', 'text/css; charset=utf-8')}
+            assets = {'/': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/description.js': ('description.js', 'text/javascript; charset=utf-8'), '/markdown-it.min.js': ('markdown-it.min.js', 'text/javascript; charset=utf-8'), '/style.css': ('style.css', 'text/css; charset=utf-8')}
             if parsed.path in assets:
                 name, kind = assets[parsed.path]
                 return self.reply(200, (ASSETS/name).read_bytes(), kind)
