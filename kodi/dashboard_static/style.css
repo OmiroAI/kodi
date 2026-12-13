@@ -87,7 +87,15 @@ textarea { min-height:180px; resize:vertical; }
 .form-note { font-size:11px; }
 .form-error { color:#b05647; font-size:12px; white-space:pre-wrap; }
 .detail { width:min(620px,calc(100vw - 30px)); }
-.detail-description { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; margin:20px 0; }
+.drawer-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:16px; }
+.drawer-heading .eyebrow { margin:0; }
+.drawer-heading .icon-button { padding:4px 8px; line-height:1; }
+.detail-actions { justify-content:flex-start; margin:20px 0; }
+.detail-description { overflow-wrap:anywhere; font-size:12px; margin:16px 0 20px; }
+.detail-description > :first-child { margin-top:0; }
+.detail-description > :last-child { margin-bottom:0; }
+.detail-description ul,.detail-description ol { padding-left:24px; }
+.detail-description pre { overflow:auto; white-space:pre-wrap; }
 .detail-fact code { overflow-wrap:anywhere; font-size:10px; }
 .notice { padding:12px; border-radius:7px; margin:15px 0; background:#fff0df; color:#95643d; font-size:12px; overflow-wrap:anywhere; }
 .event { border-left:2px solid #d9e4d0; padding:0 0 17px 15px; font-size:11px; }

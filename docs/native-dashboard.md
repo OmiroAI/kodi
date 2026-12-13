@@ -5,7 +5,7 @@ Kodi serves a buildless HTML/CSS/JavaScript interface from Python. The board
 uses the SQLite ledger, scheduler and acceptance gates. Drafts,
 filters, blockers, evidence, capacity and usage are native views. Event and quota
 timestamps use the viewer’s browser time zone, and the usage chart groups runs by
-local calendar day. Stored timestamps and elapsed durations are unchanged. Scope edits are audited; active work needs a follow-up.
+local calendar day. Stored timestamps and elapsed durations are unchanged. Ticket descriptions display Markdown, including lists, links and emphasis. Raw HTML is displayed as text, unsafe link schemes are rejected, and images are not loaded. Scope edits are audited; active work needs a follow-up.
 
 For accepted native tasks, worker admission reads the job stage and scope from the ledger.
 The card remains the input for unsubmitted drafts. Use job controls to pause or resume accepted work.
