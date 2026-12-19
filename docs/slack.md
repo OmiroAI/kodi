@@ -49,6 +49,25 @@ files of at most 5 MB each. File contents can reach the approved inference
 provider. Only summarized requirements reach coding workers. Never include
 secrets. Repository documentation remains the durable technical reference.
 
+## Global Slack reply preferences
+
+Set `soul_editor` in the private Slack policy to the verified approver's
+Slack user ID. That one user must also have DM access. Without a matching
+editor, preferences are disabled. Send native messages in a DM, mention
+Kodi in an approved channel, or reply in an active Kodi thread.
+
+- `Remember: Lead with blockers and decisions.` or `SOUL: Keep summaries under 100 words.` adds one default.
+- `soul show` lists the current defaults in the owner's DM only.
+- `soul undo` removes the most recently added default.
+
+Use a single plain-text line without sensitive information. Preferences
+are sent to the configured model for *every* Slack conversation, including
+other users and agents. They guide generated replies and do not change
+deterministic messages, permissions, worker instructions or approval rules.
+The gateway stores SOUL.md under the private state directory, scoped to
+workspace, app and owner. It reads the latest version on each model turn.
+Commands use no model and cannot be sent through an app or another agent.
+
 ## How Kodi writes updates
 
 [Slack agent instructions](../kodi/slack_agent/AGENTS.md) define the reply

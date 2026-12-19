@@ -12,7 +12,7 @@ import tempfile
 import time
 import urllib.request
 
-from . import conversation, owner_review, slack_alerts
+from . import conversation, owner_review, slack_alerts, slack_soul
 from .clarification import Intake
 from .slack_context import reference, render, snapshot
 from .dashboard import Dashboard, coordinator
@@ -230,6 +230,14 @@ class Gateway:
         role = admit(self.p,body,session and session['expires']>time.time())
         if not role:
             return
+        direct = e.get('text','').strip().removeprefix('<@'+self.p['bot']+'>').strip()
+        edit = slack_soul.COMMAND.fullmatch(direct)
+        if edit:
+            if role != 'human':
+                return
+            scope(self.client,self.p,channel,user)
+            self.post(k,slack_soul.command(self.config,self.p,e,role,edit))
+            return
         if channel.startswith('D') and e.get('thread_ts'):
             alert = self.db.execute('SELECT * FROM owner_alerts WHERE thread=?', (k,)).fetchone()
             if alert:
@@ -287,6 +295,7 @@ class Gateway:
             context = snapshot(tasks, c.store.timing)
         details = [t for t in tasks.values() if t['id'] in links or t['id'] in text or reference(t) in text.split()]
         prompt = json.dumps(dict(actor=role,projects=repos,linked=details,**context,
+                                 reply_preferences=slack_soul.preferences(self.config,self.p),
                                  attachments='/inputs',request=text))
         with tempfile.TemporaryDirectory() as folder:
             images = attachments(self.client,e.get('files',[]),Path(folder))
