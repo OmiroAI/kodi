@@ -6,6 +6,32 @@ import html
 import re
 from urllib.parse import quote, urlsplit
 
+from .failures import POLICIES
+
+
+def missing_tool(store, job):
+    from .job_control import latest
+    if job.get('state') != 'blocked' or not (job.get('error') or '').startswith('delivery_incomplete:'):
+        return None
+    report = latest(store, job['id'], 'delivery_rejected') or {}
+    text = str(report.get('author_report',''))[:16000].lower()
+    if any(term in text for term in ('java_home was not set','java_home is not set',
+                                    'java is unavailable','java: command not found')):
+        return 'jdk'
+    if 'sdk location not found' in text or 'android sdk not found' in text:
+        return 'android_sdk'
+    return None
+
+
+def blocker(job):
+    category = (job.get('error') or '').partition(':')[0]
+    if category == 'delivery_incomplete':
+        tool = {'jdk':'Java', 'android_sdk':'the Android SDK'}.get(job.get('missing_tool'))
+        if tool:
+            return f'The worker reported missing {tool}. Verify the worker image and rerun the affected tests.'
+        return 'Implementation or verification is incomplete. The retained changes need technical inspection before another attempt.'
+    return POLICIES.get(category, POLICIES['unknown'])[0] + '.'
+
 
 def reference(task):
     job = task.get('job')
@@ -37,6 +63,8 @@ def snapshot(tasks, timing, now=None):
         job = task.get('job') or {}
         row = {k: task[k] for k in ('id', 'repo', 'title', 'stage')}
         row.update(ref=reference(task), state=job.get('state'))
+        if job.get('state') == 'blocked':
+            row['blocker'] = blocker(job)
         tickets.append(row)
         if task['stage'] != 'Done' or job.get('state') == 'cancelled':
             continue

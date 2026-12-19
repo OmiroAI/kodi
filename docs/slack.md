@@ -28,11 +28,12 @@ excluded. A failed or ambiguous delivery is reserved for manual inspection
 to avoid duplicate notifications.
 
 Reply in the alert thread from the approver's Slack account. Use
-`Answer: your response` for the current clarification. For a technical
-blocker, `Continue #42` or `Hold #42` records the recovery decision as
-job evidence. An operator must inspect the job and perform recovery. The
-decision cannot requeue, approve, merge or deploy anything. These replies
-are handled without a model call. API, bot and stale replies cannot decide.
+`Answer: your response` for the current clarification.
+Technical alerts report the next step without a continue/hold vote.
+Replies to old technical alerts cannot restart a job or authorize a PR.
+The engine gives an incomplete implementation one correction in its
+remaining attempt budget, preserving the checkout and review gates.
+Explicit blockers and permission requests do not trigger that correction.
 
 Ask an open question to investigate. Start an execution instruction with
 “fix”, “implement”, “start”, “execute” or “build”. Use “create” or “draft”

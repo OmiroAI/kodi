@@ -5,8 +5,7 @@ import re
 from .clarification import Intake
 from .dashboard import coordinator
 from .delivery_lock import acquire
-from .failures import POLICIES
-from .slack_context import reference, render
+from .slack_context import reference, render, blocker, missing_tool
 
 
 def permitted(g, repo):
@@ -41,14 +40,7 @@ def alert(g, task):
     if question:
         body = question['question'] + '\nReply in this thread with `Answer: your response`.'
     else:
-        # Raw worker errors may contain private diagnostics. Only use known guidance.
-        category = (job.get('error') or '').partition(':')[0]
-        action = POLICIES.get(category, POLICIES['unknown'])[0]
-        if category == 'delivery_incomplete':
-            action = 'The worker did not verify all requirements. Inspect retained changes and tests before retrying'
-        body = (f"{action}.\nShould recovery be investigated or left on hold? "
-                f"Reply here with `Continue {ref}` or `Hold {ref}`. "
-                "This records your decision only. It never restarts work or approves a PR.")
+        body = blocker(job)
     base = g.p.get('dashboard_url', g.config.get('public_url'))
     message = render(header+'\n'+body, {task['id']: task}, base)
     # Reserve before sending. Ambiguous writes need inspection, never a blind replay.
@@ -80,12 +72,6 @@ def respond(g, row, text, origin):
                 return stale
             result = 'Answer recorded for Kodi Engine.'
         else:
-            choice = re.fullmatch(r'(continue|hold) #'+str(current['id']), text, re.I)
-            if not choice:
-                return f"Reply with Continue #{current['id']} or Hold #{current['id']}."
-            decision = choice[1].lower()
-            c.store.evidence(current['id'], current['commit_sha'] or '', 'blocker_decision',
-                             dict(reason=decision, alert=row['event'], source='slack:'+origin))
-            result = f"Recorded {decision} for #{current['id']}. The job remains blocked pending operator action."
+            return blocker(dict(current, missing_tool=missing_tool(c.store, dict(current))))
         g.db.execute('UPDATE owner_alerts SET answered=1 WHERE event=?', (row['event'],))
         return result

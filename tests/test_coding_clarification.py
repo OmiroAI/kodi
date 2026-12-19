@@ -176,13 +176,29 @@ class CodingClarificationTests(unittest.TestCase):
         self.assertEqual(current['attempt'],1)
 
     def test_resumed_process_uses_preserved_checkout_and_runs_normal_qa_review(self):
+        self.check_resumed(False)
+
+    def test_incomplete_author_corrects_in_place_with_project_image(self):
+        self.check_resumed(True)
+
+    def check_resumed(self, retry):
         job=self.prepare();row=self.ask(job);current=self.answer(job,row)
+        if retry:
+            self.config['repos']['project'].update(worker_image='example:toolchain',worker_guidance='Use offline build')
+        calls=[]
         author=dict(summary='Implemented case handling', test_steps=['Search mixed-case text'],
                     delivery_status='implemented',behavioral_evidence=['Mixed-case regression passes'])
         def worker(*args,**kwargs):
             self.assertEqual(self.dirty.read_text(),'partial implementation\n')
             self.assertIn('Ignore case.',args[3])
             self.assertIn('Retain earlier review findings',args[3])
+            calls.append(args)
+            if retry:
+                self.assertEqual(args[0]['worker_image'],'example:toolchain')
+                self.assertIn('Use offline build',args[3])
+                if len(calls)==1:
+                    return dict(author, delivery_status='incomplete',summary='Check tail position'),{},0
+                self.assertIn('Check tail position',args[3])
             return author,{},0
         real_exists=Path.exists
         def exists(path):return True if path.name=='.git' else real_exists(path)
@@ -205,7 +221,7 @@ class CodingClarificationTests(unittest.TestCase):
             self.c.process(self.c.store.get(job['id']))
         clone.assert_not_called();refresh.assert_not_called()
         qa.assert_called_once();draft.assert_called_once();review.assert_called_once()
-        self.assertEqual(self.c.store.get(job['id'])['attempt'],2)
+        self.assertEqual(self.c.store.get(job['id'])['attempt'],3 if retry else 2)
         self.assertEqual(self.c.store.get(job['id'])['state'],'validated')
 
     def test_coding_worker_outcome_routes_before_report_repair_or_qa(self):

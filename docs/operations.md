@@ -451,6 +451,32 @@ Never use real configuration, login or credential files as test targets.
 The local simulated regressions are in `tests/test_worker_handoff.py`. They do
 not replace exact-commit independent QA, different-model review, required GitHub
 checks or human approval for this patch.
+## Incomplete implementations
+
+The engine can make one correction per coding run when an author reports
+an incomplete implementation without a specific blocker. It reuses the
+checkout and consumes a normal attempt. A business question still uses
+clarification. No repair grants publication or merge authority.
+
+Operators can set a repository's optional `worker_image` and
+`worker_guidance` to select an author image and describe its build commands.
+Derive it from the trusted worker image. Pin it locally, preload verified SDKs
+and offline dependencies, and use per-invocation scratch space under
+`/output`. Avoid shared writable caches or storing builds in the login home.
+Only the coding dispatch changes. Review, independent QA, network restrictions,
+resource limits and the read-only container root remain unchanged.
+
+For a previously blocked native ticket, inspect the tracked edits, fix the
+underlying cause, then run `job-control inspect-incomplete JOB`. Verify the
+base, requirements and patch digest before running
+`job-control resume-incomplete JOB --digest DIGEST --owner-reference REFERENCE`.
+This host-only operation requires an idle unpublished job, its original task
+branch, an incomplete report, remaining attempts and the unchanged Blocked
+task. It queues the same ticket once. The worker rechecks the patch and Ready
+task before continuing. Untracked files, changed identity, an uncertain merge,
+or another failed recovery require separate inspection. Never reset a budget
+or treat a Slack message as approval.
+
 ## Scoped retained-candidate recovery
 
 The host CLI supports `recover preview JOB --stage qa|review`, followed by
