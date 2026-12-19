@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="486" viewBox="0 0 880 486" role="img" aria-labelledby="title desc">
   <title id="title">How Kodi delivers a change</title>
-  <desc id="desc">GitHub, the native web dashboard and optional Telegram accept work. The Python coordinator uses a SQLite ledger, runs isolated coding workers, checks a Git commit on an independent offline QA host, and requests a different-family source review. The GitHub App publishes the candidate for required CI and human approval.</desc>
+  <desc id="desc">GitHub, the native web dashboard and Telegram and Slack accept work. Kodi Agent handles Slack conversations. Kodi Engine uses a SQLite ledger, runs isolated coding workers, checks a Git commit on an independent offline QA host, and requests a different-family source review. The GitHub App publishes the candidate for required CI and human approval.</desc>
   <defs>
     <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#486771"/></marker>
     <style>
@@ -17,11 +17,11 @@
     <rect x="316" y="24" width="248" height="66" rx="9" fill="#fff" stroke="#b2c9c6"/>
     <text x="440" y="52" class="name">Native dashboard</text><text x="440" y="75" class="detail">HTML, CSS and JavaScript</text>
     <rect x="602" y="24" width="248" height="66" rx="9" fill="#fff" stroke="#b2c9c6"/>
-    <text x="726" y="52" class="name">Telegram</text><text x="726" y="75" class="detail">Text and voice drafts</text>
+    <text x="726" y="52" class="name">Telegram/Slack</text><text x="726" y="75" class="detail">Kodi Agent in Slack</text>
     <path class="wire" d="M154 91V110H321V133"/><path class="wire" d="M440 91V133"/><path class="wire" d="M726 91V110H559V133"/>
     <rect x="198" y="136" width="484" height="72" rx="10" fill="#164e53"/>
-    <text x="440" y="166" style="fill:white;font-size:24px;font-weight:700">Kodi coordinator</text>
-    <text x="440" y="191" style="fill:#dbf3ed;font-size:17px">Python · SQLite job and evidence ledger</text>
+    <text x="440" y="166" style="fill:white;font-size:24px;font-weight:700">Kodi Engine</text>
+    <text x="440" y="191" style="fill:#dbf3ed;font-size:17px">Python coordinator · SQLite job and evidence ledger</text>
     <path class="wire" d="M440 209V226H166V248"/>
     <path class="wire" d="M440 209V248" stroke-dasharray="4 3"/>
     <text x="450" y="238" text-anchor="start" class="detail">Existing PR</text>

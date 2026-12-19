@@ -36,7 +36,7 @@ The privacy setting governs model access. Git hosting, the board and offline QA 
 
 ## From request to merge
 
-![GitHub, the native dashboard and optional Telegram feed Kodi’s Python coordinator and SQLite ledger. A ticket goes to a Docker coding worker. An existing PR enters at offline QA. Independent source review, GitHub checks and human approval gate the protected merge.](docs/kodi-stack.svg)
+![GitHub, the native dashboard and Telegram and Slack feed Kodi Engine. Kodi Agent handles Slack conversations. A ticket goes to a Docker coding worker. An existing PR enters at offline QA. Independent source review, GitHub checks and human approval gate the protected merge.](docs/kodi-stack.svg)
 
 **Start on the board** by choosing a repository for your card. Moving a new card to **Ready** submits work directly to Kodi Engine. Its GitHub App publishes the candidate pull request. After human approval, Kodi can request a protected merge for repositories where you’ve enabled it.
 

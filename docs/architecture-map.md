@@ -1,6 +1,8 @@
 # Kodi architecture map
 
-The Python coordinator reads operator policy and persists jobs, claims, evidence and usage in SQLite. Workers receive a scoped checkout. Host-side code owns GitHub publication and the protected merge path. The [stack diagram](../README.md) shows how a candidate moves between these boundaries.
+[Kodi Agent](slack.md) handles Slack conversations and delegates engineering work to Kodi Engine. Telegram connects directly to the same native ticket board.
+
+Kodi Engine’s Python coordinator reads operator policy and persists jobs, claims, evidence and usage in SQLite. Workers receive a scoped checkout. Host-side code owns GitHub publication and the protected merge path. The [stack diagram](../README.md) shows how a candidate moves between these boundaries.
 
 | Workflow | Owning code | Focused tests | Guide |
 | --- | --- | --- | --- |
