@@ -49,8 +49,22 @@ The separate policy contains team, app, bot and approver Slack IDs, github_appro
 humans mapping user IDs to DM repository lists, channels mapping IDs to exact
 members and repos arrays, and peers mapping user IDs to bot, app and channels.
 Use empty read_apps unless specific API-authored read-only requests are approved.
-Authorize every member for all material in the channel's repository set.
-Use only internal channels with at most 200 members. Native bot admission requires
+Use only internal channels. Choose a membership policy per channel.
+
+- For a fixed audience, list the exact `members` including Kodi (up to 200).
+  The sender must also be in `humans` or be an authorized peer.
+- To manage access in Slack, use `{"membership":"live","repos":["demo"]}`
+  under the approved channel ID instead of `members`. This requires shared
+  inference. Every current human workspace member in that channel can request
+  work for those repositories. Use a private channel when invitations control
+  access. Members can see channel history and continue existing threads.
+  Removing a member stops new requests and updates for their watches. It
+  does not retract messages or cancel work already queued.
+
+Channel membership grants neither DM access nor approval rights. The mapped
+Slack approver still needs repository authorization. Other authorized reviewers
+approve directly on GitHub under the repository's existing rules.
+ Native bot admission requires
 an explicit mention, a matching identity tuple and a verified Slack profile.
 Allow at most two peer turns before a human intervenes.
 
