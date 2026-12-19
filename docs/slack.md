@@ -15,7 +15,24 @@ A new root starts a new session. Use `status TICKET_ID` to watch the same
 work elsewhere without transferring chat history. Use the board UUID, job number such as `#42`, or draft reference such as `D-abc12345`.
 That lookup does not call a model. Routine status changes edit one message.
 The gateway posts questions, blockers, completion and review separately.
-Only linked tasks have Slack notifications.
+Routine progress goes only to linked threads. Owner alerts can also cover
+unlinked tasks.
+
+### Private blocker alerts
+
+Set `owner_alerts` to true in the Slack policy to DM the configured approver
+about blocked jobs and unanswered questions, including work started outside
+Slack. Only enabled, non-superprivate projects in the approver's DM scope
+qualify. Existing blockers are included on the first scan. Paused jobs are
+excluded. A failed or ambiguous delivery is reserved for manual inspection
+to avoid duplicate notifications.
+
+Reply in the alert thread from the approver's Slack account. Use
+`Answer: your response` for the current clarification. For a technical
+blocker, `Continue #42` or `Hold #42` records the recovery decision as
+job evidence. An operator must inspect the job and perform recovery. The
+decision cannot requeue, approve, merge or deploy anything. These replies
+are handled without a model call. API, bot and stale replies cannot decide.
 
 Ask an open question to investigate. Start an execution instruction with
 “fix”, “implement”, “start”, “execute” or “build”. Use “create” or “draft”
