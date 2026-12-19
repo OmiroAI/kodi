@@ -14,6 +14,7 @@ import urllib.request
 
 from . import conversation, owner_review
 from .clarification import Intake
+from .slack_context import reference, render, snapshot
 from .dashboard import Dashboard, coordinator
 from .delivery_lock import acquire
 
@@ -139,9 +140,12 @@ class Gateway:
           base TEXT,url TEXT,expires REAL,used INTEGER DEFAULT 0);
         ''')
 
-    def post(self,k,text,ts=None,buttons=None):
+    def post(self,k,text,ts=None,buttons=None,*,tasks=None):
         channel,root = json.loads(k)
         args = dict(channel=channel,text=html.escape(text[:3500],quote=False),mrkdwn=False)
+        if tasks is not None and not buttons:
+            base = self.p.get('dashboard_url', self.config.get('public_url'))
+            args.update(text=render(text, tasks, base), mrkdwn=True, parse='none', link_names=False)
         if buttons:
             args['blocks']=[dict(type='section',text=dict(type='plain_text',text=text[:2950])),
                             dict(type='actions',elements=buttons)]
@@ -254,11 +258,14 @@ class Gateway:
             return
         if role=='agent' and not e.get('text','').strip().startswith('<@'+self.p['bot']+'>'):
             return
-        if re.fullmatch(r'(?i)status [a-z0-9-]+',text):
-            task = tasks.get(text.split()[1])
+        if re.fullmatch(r'(?i)status #?[a-z0-9-]+',text):
+            query = text.split()[1]
+            matches = [t for t in tasks.values() if query == t['id'] or query.lower() == reference(t).lower()]
+            task = matches[0] if len(matches) == 1 else None
             if task:
                 self.db.execute('INSERT OR IGNORE INTO watches VALUES(?,?,?,NULL,NULL)',(k,task['id'],user))
-                self.post(k,task['title']+' · '+task['stage']+' · '+str((task['job'] or {}).get('pr_url') or task['id']))
+                self.post(k,'[['+reference(task)+']] '+task['title']+' · '+task['stage']+
+                          ' '+str((task['job'] or {}).get('pr_url') or ''),tasks=tasks)
             else:
                 self.post(k,'No matching ticket in this scope.')
             return
@@ -266,9 +273,10 @@ class Gateway:
         for t in tasks.values():
             t['linked'] = t['id'] in links
             t['question']=self.question(t)
-        index = [{a:t[a] for a in ('id','repo','title','stage')} for t in tasks.values()]
-        details = [t for t in tasks.values() if t['id'] in links or t['id'] in text]
-        prompt = json.dumps(dict(actor=role,projects=repos,tickets=index,linked=details,
+        with coordinator(self.config) as c:
+            context = snapshot(tasks, c.store.timing)
+        details = [t for t in tasks.values() if t['id'] in links or t['id'] in text or reference(t) in text.split()]
+        prompt = json.dumps(dict(actor=role,projects=repos,linked=details,**context,
                                  attachments='/inputs',request=text))
         with tempfile.TemporaryDirectory() as folder:
             images = attachments(self.client,e.get('files',[]),Path(folder))
@@ -285,8 +293,9 @@ class Gateway:
         suffix = ''
         if ticket:
             observed = self.tasks(repos)[ticket]
-            suffix = '\nTracking '+ticket+' · '+observed['stage']
-        self.post(k,plan['reply'][:3100]+suffix)
+            tasks[ticket] = observed
+            suffix = '\nTracking [['+reference(observed)+']] · '+observed['stage']
+        self.post(k,plan['reply'][:3100]+suffix,tasks=tasks)
 
     def approve(self,body):
         user = body['user']['id']
@@ -347,7 +356,7 @@ class Gateway:
             return
         if t['repo'] not in scope(self.client,self.p,channel,w['actor']):
             return
-        text = f"{t['repo']} · {t['title']} · {t['stage']}\n{t['id']}"
+        text = f"[[{reference(t)}]] {t['repo']} · {t['title']} · {t['stage']}"
         if job:
             text += f"\n{job['state']} · attempt {job['attempt']} "+(job['pr_url'] or '')
         buttons = None
@@ -373,12 +382,12 @@ class Gateway:
                                     action_id='kodi_approve',value=token),
                                dict(type='button',text=dict(type='plain_text',text='View PR'),
                                     action_id='view_pr',url=current['pr_url'])]
-        ts = self.post(k,text,w['ts'])
+        ts = self.post(k,text,w['ts'],tasks={t['id']:t})
         self.db.execute('UPDATE watches SET ts=? WHERE k=? AND ticket=?',(ts,k,t['id']))
         if notice:
             receipt = digest([k,t['id'],fingerprint,token if buttons else ''])
             if self.db.execute("INSERT OR IGNORE INTO inbox VALUES(?,NULL,'sending')",(receipt,)).rowcount:
-                self.post(k,notice,buttons=buttons)
+                self.post(k,notice,buttons=buttons,tasks={t['id']:t} if t['stage']=='Done' else None)
                 self.db.execute("UPDATE inbox SET state='delivered' WHERE id=?",(receipt,))
         self.db.execute('UPDATE watches SET last=? WHERE k=? AND ticket=?',(fingerprint,k,t['id']))
 

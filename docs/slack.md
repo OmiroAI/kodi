@@ -12,7 +12,7 @@ Mention the bot in a permitted channel or start a direct conversation.
 Reply in the original thread for follow-ups. Unmentioned replies expire
 after 24 hours of inactivity. Mention Kodi again to resume that thread.
 A new root starts a new session. Use `status TICKET_ID` to watch the same
-work elsewhere without transferring chat history. Use the board UUID.
+work elsewhere without transferring chat history. Use the board UUID, job number such as `#42`, or draft reference such as `D-abc12345`.
 That lookup does not call a model. Routine status changes edit one message.
 The gateway posts questions, blockers, completion and review separately.
 Only linked tasks have Slack notifications.
@@ -31,6 +31,24 @@ Inputs can include up to four Slack-hosted PNG, JPEG, Markdown or plain-text
 files of at most 5 MB each. File contents can reach the approved inference
 provider. Only summarized requirements reach coding workers. Never include
 secrets. Repository documentation remains the durable technical reference.
+
+## How Kodi writes updates
+
+[Slack agent instructions](../kodi/slack_agent/AGENTS.md) define the reply
+style. The Codex client loads the reviewed file when the gateway starts.
+Project files are context for the task and cannot override these instructions.
+Restart the gateway after installing an updated guide.
+
+The gateway supplies the current scoped ticket index, stage counts and
+completions observed over the last seven days in UTC. A completion requires
+a recorded Done transition. Historical jobs without that evidence are
+counted separately. A later edit never counts as completion.
+
+Set `dashboard_url` in the Slack policy to the HTTPS root of the native
+dashboard, or use the Engine's `public_url`. Keep credentials and query
+parameters out of the URL. The gateway builds links from scoped board IDs.
+The dashboard opens the ticket after normal authentication. Draft links
+stay valid when Kodi Engine assigns a job number.
 
 ## Optional gateway
 
