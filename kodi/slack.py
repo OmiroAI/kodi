@@ -14,7 +14,7 @@ import urllib.request
 
 from . import conversation, owner_review, slack_alerts, slack_soul
 from .clarification import Intake
-from .slack_context import reference, render, snapshot
+from .slack_context import blocker, missing_tool, reference, render, snapshot
 from .dashboard import Dashboard, coordinator
 from .delivery_lock import acquire
 
@@ -161,6 +161,11 @@ class Gateway:
         for t in self.dashboard.state()['tasks']:
             if t['repo'] in repos:
                 tasks[t['id']] = t
+        blocked = [t['job'] for t in tasks.values() if (t.get('job') or {}).get('state') == 'blocked']
+        if blocked:
+            with coordinator(self.config) as c:
+                for job in blocked:
+                    job['missing_tool'] = missing_tool(c.store, job)
         return tasks
 
     def question(self,t):
@@ -283,7 +288,8 @@ class Gateway:
             if task:
                 self.db.execute('INSERT OR IGNORE INTO watches VALUES(?,?,?,NULL,NULL)',(k,task['id'],user))
                 self.post(k,'[['+reference(task)+']] '+task['title']+' · '+task['stage']+
-                          ' '+str((task['job'] or {}).get('pr_url') or ''),tasks=tasks)
+                          ' '+str((task['job'] or {}).get('pr_url') or '')+
+                          (' '+blocker(task['job'] or {}) if task['stage']=='Blocked' else ''),tasks=tasks)
             else:
                 self.post(k,'No matching ticket in this scope.')
             return
@@ -293,7 +299,13 @@ class Gateway:
             t['question']=self.question(t)
         with coordinator(self.config) as c:
             context = snapshot(tasks, c.store.timing)
-        details = [t for t in tasks.values() if t['id'] in links or t['id'] in text or reference(t) in text.split()]
+        details = []
+        for t in tasks.values():
+            if t['id'] in links or t['id'] in text or re.search(re.escape(reference(t)) + r'\b', text):
+                if t.get('job') and t['job'].get('state') == 'blocked':
+                    reason = blocker(t['job'])
+                    t = dict(t, job=dict(t['job'], error=reason), wait_reason=reason)
+                details.append(t)
         prompt = json.dumps(dict(actor=role,projects=repos,linked=details,**context,
                                  reply_preferences=slack_soul.preferences(self.config,self.p),
                                  attachments='/inputs',request=text))
@@ -383,7 +395,7 @@ class Gateway:
         if question:
             notice = question['question']
         elif t['stage']=='Blocked':
-            notice = 'Blocked. Check the dashboard for diagnostics.'
+            notice = blocker(job or {})
         elif t['stage']=='Done':
             notice = text+'\nDeployment has not been independently verified here.'
         elif job.get('state')=='human_review':

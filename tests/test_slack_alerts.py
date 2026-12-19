@@ -36,7 +36,15 @@ class OwnerAlertTests(unittest.TestCase):
                 VALUES(?,?,'a','b','c','waiting',?)""",
                 (self.job,revision,json.dumps(dict(question='Which region?'))))
 
-    def test_unwatched_blocker_and_single_human_decision(self):
+    def test_missing_build_tool_without_private_diagnostics(self):
+        self.c.store.evidence(self.job,'','delivery_rejected',dict(
+            author_report='Java is unavailable on PATH, private path'))
+        self.g.tick()
+        message = self.client.chat_postMessage.call_args.kwargs['text']
+        self.assertIn('missing Java',message)
+        self.assertNotIn('private',message)
+
+    def test_unwatched_blocker_and_no_decision_prompt(self):
         self.g.tick()
         other = Gateway(self.config, self.p, self.client)
         self.addCleanup(other.db.close)
@@ -44,7 +52,9 @@ class OwnerAlertTests(unittest.TestCase):
         self.client.chat_postMessage.assert_called_once()
         message = self.client.chat_postMessage.call_args.kwargs
         self.assertEqual(message['channel'], 'U1')
-        self.assertIn('Continue #1',message['text'])
+        self.assertNotIn('Continue',message['text'])
+        self.assertNotIn('Hold',message['text'])
+        self.assertIn('verification',message['text'])
         self.assertNotIn('private diagnostics',message['text'])
         self.reply('Continue #1',app_id='API')
         self.reply('Continue #1',user='U2')
@@ -53,7 +63,7 @@ class OwnerAlertTests(unittest.TestCase):
         self.reply('Continue #1')
         decisions = [json.loads(r[0])['reason'] for r in self.c.store.db.execute(
             "SELECT data FROM evidence WHERE kind='blocker_decision'")]
-        self.assertEqual(decisions, ['hold'])
+        self.assertEqual(decisions, [])
         self.assertEqual(self.c.store.get(self.job)['state'], 'blocked')
 
     @patch('kodi.slack.conversation.ask')

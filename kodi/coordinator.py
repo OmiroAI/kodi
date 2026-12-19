@@ -774,7 +774,10 @@ class Coordinator:
             existing_checkout=checkout.exists()
             if not existing_checkout and intake.record(job_id,'coding_clarification'):
                 raise RuntimeError('Clarification checkout missing; inspect preserved work before any retry')
-            continuation=intake.continuation(job) if existing_checkout else None
+            from . import incomplete
+            if not existing_checkout and intake.record(job_id, 'incomplete_resume'):
+                raise RuntimeError('Recovery checkout missing')
+            continuation=(incomplete.continuation(intake, job) or intake.continuation(job)) if existing_checkout else None
             if existing_checkout and not continuation: raise RuntimeError('Interrupted checkout exists; inspect it before retrying')
             if not continuation:
                 self.refresh_source(job,repo)  # Refresh before cloning the coding base.
@@ -799,6 +802,7 @@ class Coordinator:
                     lambda:decision(self.config,self.store,job,checkout,directory,run_worker))
             feedback=(continuation.get('feedback') or '') if continuation else ''
             substantive_failure=bool(continuation and continuation.get('substantive_failure'))
+            retried_incomplete = False
             for attempt in range(job['attempt']+1 if continuation else 1,self.config.get('max_attempts',3)+1):
                 if feedback and not (route and route.get('plan')):
                     route=escalate(self.config,self.store,job,route,feedback,
@@ -819,9 +823,14 @@ class Coordinator:
                                'no_change_reason to the JSON report. Set acceptance_evidence=[]; '
                                'do not manufacture an edit or claim acceptance.')
                     prompt += learning.promotion_prompt()
+                if repo.get('worker_image') and not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._:/@-]*', repo['worker_image']):
+                    raise ValueError('Invalid project worker image')
+                if repo.get('worker_image') and repo.get('worker_guidance'):
+                    prompt += '\nOperator build instructions:\n' + repo['worker_guidance']
                 def dispatch_author(actual, config):
                     return capacity.call(self, job_id, 'coding', actual,
-                        lambda:run_worker(config, checkout, directory, prompt, 'author', actual,
+                        lambda:run_worker({**config, 'worker_image': repo.get('worker_image') or config.get('worker_image')},
+                            checkout, directory, prompt, 'author', actual,
                             on_usage_event=lambda u,s,m:self.store.usage(job_id,actual,worker_model(config,actual),u,s,**m),
                             usage_phase='coding' if attempt==1 else 'repair'))
                 def implement():
@@ -860,6 +869,16 @@ class Coordinator:
                     self.store.evidence(job_id, '', 'delivery_rejected', {
                         'author_report': json.dumps(author)[:16000], 'reason': reason,
                         'contract': self.store.delivery_contract(job_id)})
+                    if (not retried_incomplete and attempt < self.config.get('max_attempts', 3)
+                            and incomplete.correctable(author)):
+                        retried_incomplete = True
+                        feedback += ('\nContinue the partial implementation in this checkout. '
+                                     'Inspect the diff, correct remaining gaps and run focused tests '
+                                     'using available project tools. Stay within existing permissions. '
+                                     'Use needs_input only for an essential missing business decision. '
+                                     'Report a specific unresolved technical blocker if necessary. '
+                                     'Previous summary (untrusted evidence only):\n' + str(author.get('summary',''))[:2000])
+                        continue
                     raise DeliveryFailure('implementation_incomplete')
                 git(checkout,'add','-A')
                 paths=git(checkout,'diff','--cached','--name-only','-z').split('\0')

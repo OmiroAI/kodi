@@ -53,7 +53,7 @@ def main():
     recovery.add_argument('--digest', default='')
     recovery.add_argument('--owner-reference', default='')
     control=sub.add_parser('job-control', help='Inspect and control retained checkpoints')
-    control.add_argument('action', choices=('inspect','pause','reconcile','resume','prioritize'))
+    control.add_argument('action', choices=('inspect','pause','reconcile','resume','prioritize','inspect-incomplete','resume-incomplete'))
     control.add_argument('job', type=int)
     control.add_argument('--digest', default='')
     control.add_argument('--owner-reference', default='')
@@ -127,6 +127,15 @@ def main():
     coordinator=Coordinator(config)
     if args.command=='job-control':
         from .job_control import inspect, control
+        if args.action in ('inspect-incomplete','resume-incomplete'):
+            from . import incomplete
+            from .delivery_lock import acquire
+            with acquire(config['state_dir'], 'operator '+args.action, args.job):
+                if args.action == 'inspect-incomplete':
+                    print(json.dumps(incomplete.preview(coordinator,args.job)))
+                else:
+                    incomplete.resume(coordinator,args.job,args.digest,args.owner_reference)
+            return
         if args.action != 'inspect':
             from .delivery_lock import acquire
             with acquire(config['state_dir'], 'operator '+args.action, args.job):
