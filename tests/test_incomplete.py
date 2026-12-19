@@ -17,6 +17,7 @@ class ResumeTest(unittest.TestCase):
         self.addCleanup(c.store.db.close)
         settings = c.config['board']
         task = c.board.create(settings, 'Fix', 'Fix it', 'demo')
+        c.board.description(task['id'], 'Fix it\n\n---\nKodi status: Previous dependency')
         c.board.move(settings, task['id'], 'Blocked')
         job = c.store.enqueue('board:demo','demo','Fix','Fix it',task['id'],dispatch_stage='Ready')
         c.store.update(1, attempt=1, state='blocked', error='delivery_incomplete: verification')
@@ -46,6 +47,11 @@ class ResumeTest(unittest.TestCase):
         self.file.write_text('replacement')
         with self.assertRaises(ValueError):
             incomplete.continuation(Intake(self.c),job)
+
+    def test_changed_requirements(self):
+        self.c.board.description(self.c.store.get(1)['board_id'], 'Changed requirements')
+        with self.assertRaises(ValueError):
+            incomplete.resume(self.c,1,self.digest,'old')
 
     def test_stale_diff(self):
         self.file.write_text('another change')

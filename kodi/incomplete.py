@@ -61,7 +61,7 @@ def resume(c, number, digest, reference):
         task = json.loads(row[0])
         steps = c.config['board']['steps']
         if (task.get('discarded') or task['workflow_step_id'] != steps['Blocked']
-                or task['description'].split('\\n\\n---\\nKodi status:')[0].rstrip() != job['requirements'].rstrip()):
+                or task['description'].split('\n\n---\nKodi status:')[0].rstrip() != job['requirements'].rstrip()):
             raise ValueError('Blocked task or requirements changed')
         task['workflow_step_id'] = steps['Ready']
         c.store.db.execute('UPDATE dashboard_tasks SET data=? WHERE id=?', (json.dumps(task), job['board_id']))
@@ -78,6 +78,6 @@ def continuation(intake, job):
         raise ValueError('Recovery identity or attempt budget changed')
     task = intake.c.board.request('/tasks/'+job['board_id'])
     if (task.get('discarded') or task['workflow_step_id'] != intake.config['board']['steps']['Ready']
-            or task['description'].split('\\n\\n---\\nKodi status:')[0].rstrip() != job['requirements'].rstrip()):
+            or task['description'].split('\n\n---\nKodi status:')[0].rstrip() != job['requirements'].rstrip()):
         raise ValueError('Recovery task changed')
     return {'feedback': 'Continue the retained changes. Inspect outstanding requirements and rerun verification.'}
