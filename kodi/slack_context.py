@@ -23,8 +23,33 @@ def missing_tool(store, job):
     return None
 
 
+def timeout_context(c, job):
+    from .incomplete import author_timeout, extension
+    from .job_control import latest
+    current = c.store.get(job['id'])
+    if not current or current['attempt'] != job['attempt'] or not author_timeout(c.store, current):
+        return 'A delivery step exceeded its time limit. Check the failed stage before retrying.'
+    number = job['id']
+    previous = latest(c.store, number, 'author_extension') or {}
+    seconds = (previous['seconds'] if previous.get('attempt') == job['attempt']
+               else c.config.get('worker_timeout', 900))
+    detail = (f"Coding attempt {job['attempt']} of {c.config.get('max_attempts',3)} timed out "
+              f"before the worker returned a report. Coding limit: {seconds} seconds. "
+              "This does not establish whether tests passed or failed. ")
+    if c.store.db.execute('SELECT 1 FROM capacity_claims WHERE job=? AND released IS NULL',
+                          (number,)).fetchone():
+        return detail + 'The worker slot is still reserved. An operator must verify worker exit before releasing it.'
+    budget = extension(c, current)
+    if budget:
+        return detail + (f"Next step: verify the retained changes and retry with a {budget['seconds']}-second limit. "
+                         "The owner can request this with ‘unblock #" + str(number) + "’.")
+    return detail + 'No automatic extension remains available. Inspect the retained work and split or narrow the failing step.'
+
+
 def blocker(job):
     category = (job.get('error') or '').partition(':')[0]
+    if category == 'timeout':
+        return job.get('timeout_context') or 'A delivery step exceeded its deadline. Verify worker exit before retrying.'
     if category == 'delivery_incomplete':
         tool = {'jdk':'Java', 'android_sdk':'the Android SDK'}.get(job.get('missing_tool'))
         if tool:

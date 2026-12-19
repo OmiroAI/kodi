@@ -75,3 +75,37 @@ def respond(g, row, text, origin):
             return blocker(dict(current, missing_tool=missing_tool(c.store, dict(current))))
         g.db.execute('UPDATE owner_alerts SET answered=1 WHERE event=?', (row['event'],))
         return result
+
+
+RECOVER = re.compile(
+    r'(?:(?:can|could|would) you )?(?:please )?(?:retry|unblock|continue)'
+    r'(?: (?:ticket )?(#\d+|this|it))?[?!.]?', re.I)
+
+
+def recover(g, task, origin, alert=None):
+    """Only an explicit, scoped native owner request reaches this function."""
+    from . import incomplete
+    import subprocess
+    job = task['job']
+    ref = '[[' + reference(task) + ']]'
+    if not job or job['state'] != 'blocked':
+        return f"{ref} is {task['stage']}. No retry was started."
+    if not (job.get('error') or '').startswith('timeout:'):
+        return f'{ref} · {blocker(job)} No timeout retry applies.'
+    try:
+        with coordinator(g.config) as c, acquire(g.config['state_dir'], 'Slack author recovery'):
+            live = c.store.get(job['id'])
+            if (not live or live['board_id'] != task['id'] or live['repo'] != task['repo']
+                    or identity(live, None) != identity(job, None)
+                    or (alert and alert['event'] != identity(live, None))):
+                return f'{ref} changed since the alert. No retry was started.'
+            plan = incomplete.preview(c, job['id'])
+            if not plan['extension']:
+                return f'{ref} has no eligible coding timeout.'
+            incomplete.resume(c, job['id'], plan['digest'], 'slack:'+origin)
+            return (f"{ref} queued from the retained edits. Attempt {job['attempt']+1} "
+                    f"has a {plan['extension']['seconds']}-second coding limit. QA and review still apply.")
+    except BlockingIOError:
+        return f'{ref} · Engine maintenance is active. No retry was queued.'
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return f'{ref} · No retry was queued. Verify the retained branch, pending worker claims, attempt budget and unchanged ticket.'

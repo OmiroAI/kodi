@@ -30,7 +30,15 @@ to avoid duplicate notifications.
 Reply in the alert thread from the approver's Slack account. Use
 `Answer: your response` for the current clarification.
 Technical alerts report the next step without a continue/hold vote.
-Replies to old technical alerts cannot restart a job or authorize a PR.
+Ask follow-up questions in the alert thread. The conversation receives
+the current ticket, scoped dependencies, sanitized failure details and
+remaining recovery options. Its generated plan cannot mutate the ticket.
+The native owner can explicitly request `unblock #42`, `retry #42` or
+`continue #42` in scope, or `retry` in a current technical alert thread.
+Only confirmed coding timeouts with retained work and an available extension
+qualify. An ambiguous worker exit still requires operator reconciliation.
+Stale alerts, bot and API messages cannot trigger recovery. These commands
+never authorize a PR.
 The engine gives an incomplete implementation one correction in its
 remaining attempt budget, preserving the checkout and review gates.
 Explicit blockers and permission requests do not trigger that correction.

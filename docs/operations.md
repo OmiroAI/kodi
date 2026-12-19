@@ -470,12 +470,22 @@ For a previously blocked native ticket, inspect the tracked edits, fix the
 underlying cause, then run `job-control inspect-incomplete JOB`. Verify the
 base, requirements and patch digest before running
 `job-control resume-incomplete JOB --digest DIGEST --owner-reference REFERENCE`.
-This host-only operation requires an idle unpublished job, its original task
-branch, an incomplete report, remaining attempts and the unchanged Blocked
-task. It queues the same ticket once. The worker rechecks the patch and Ready
+The optional host argument `--diagnosis` passes up to 1200 characters of
+non-secret, independently verified findings to the next coding attempt.
+Recovery requires an idle unpublished job, its original task branch,
+an incomplete implementation report or confirmed author timeout, remaining
+attempts and the unchanged Blocked task. It queues the same ticket. The worker rechecks the patch and Ready
 task before continuing. Untracked files, changed identity, an uncertain merge,
 or another failed recovery require separate inspection. Never reset a budget
 or treat a Slack message as approval.
+
+A coding worker reaching its deadline can receive one longer attempt per job
+after successful container removal and verification of tracked edits. The
+next attempt gets twice the coding time, capped at 1800 seconds. Each attempt
+counts against the original budget. A failed cleanup leaves worker ownership
+uncertain and requires inspection. Never reconcile on elapsed time alone.
+Review, QA and delivery deadlines remain unchanged. See [Slack](slack.md)
+for previously blocked author timeouts.
 
 ## Scoped retained-candidate recovery
 

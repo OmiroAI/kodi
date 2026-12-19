@@ -14,7 +14,7 @@ import urllib.request
 
 from . import conversation, owner_review, slack_alerts, slack_soul
 from .clarification import Intake
-from .slack_context import blocker, missing_tool, reference, render, snapshot
+from .slack_context import blocker, missing_tool, timeout_context, reference, render, snapshot
 from .dashboard import Dashboard, coordinator
 from .delivery_lock import acquire
 
@@ -166,6 +166,8 @@ class Gateway:
             with coordinator(self.config) as c:
                 for job in blocked:
                     job['missing_tool'] = missing_tool(c.store, job)
+                    if (job.get('error') or '').startswith('timeout:'):
+                        job['timeout_context'] = timeout_context(c, job)
         return tasks
 
     def question(self,t):
@@ -243,13 +245,16 @@ class Gateway:
             scope(self.client,self.p,channel,user)
             self.post(k,slack_soul.command(self.config,self.p,e,role,edit))
             return
+        alert = None
         if channel.startswith('D') and e.get('thread_ts'):
             alert = self.db.execute('SELECT * FROM owner_alerts WHERE thread=?', (k,)).fetchone()
             if alert:
-                if (role == 'human' and user == self.p['approver'] == alert['actor']
-                        and not e.get('files') and self.p.get('owner_alerts') is True):
-                    self.post(k,slack_alerts.respond(self,alert,e.get('text','').strip(),origin))
-                return
+                if (role != 'human' or user != self.p['approver'] or user != alert['actor']
+                        or e.get('files') or self.p.get('owner_alerts') is not True):
+                    return
+                if alert['revision'] is not None:
+                    self.post(k,slack_alerts.respond(self,alert,direct,origin))
+                    return
         hops = session['hops'] if session and role=='api' else 0
         if role=='agent':
             now = time.time()
@@ -281,6 +286,27 @@ class Gateway:
             return
         if role=='agent' and not e.get('text','').strip().startswith('<@'+self.p['bot']+'>'):
             return
+        if alert:
+            target = tasks.get(alert['ticket'])
+            if not target or not slack_alerts.permitted(self, target['repo']):
+                return
+        command = slack_alerts.RECOVER.fullmatch(direct)
+        if command and (alert or (command[1] or '').startswith('#')):
+            if role != 'human' or user != self.p.get('approver') or e.get('files'):
+                self.post(k, 'Only the owner can request coding timeout recovery.')
+                return
+            if not alert:
+                target = next((t for t in tasks.values() if reference(t) == command[1]), None)
+            if not target or ((command[1] or '').startswith('#') and reference(target) != command[1]):
+                self.post(k, 'No matching ticket in this scope or alert.')
+                return
+            if scope(self.client,self.p,channel,user)!=repos:
+                raise PermissionError
+            self.post(k, slack_alerts.recover(self,target,origin,alert),tasks=tasks)
+            return
+        if alert and re.fullmatch(r'hold(?: #\d+)?',direct,re.I):
+            self.post(k,'No change made. Use the ticket controls to pause work.')
+            return
         if re.fullmatch(r'(?i)status #?[a-z0-9-]+',text):
             query = text.split()[1]
             matches = [t for t in tasks.values() if query == t['id'] or query.lower() == reference(t).lower()]
@@ -294,6 +320,8 @@ class Gateway:
                 self.post(k,'No matching ticket in this scope.')
             return
         links = [r[0] for r in self.db.execute('SELECT ticket FROM watches WHERE k=?',(k,)) if r[0] in tasks]
+        if alert:
+            links = [alert['ticket']]
         for t in tasks.values():
             t['linked'] = t['id'] in links
             t['question']=self.question(t)
@@ -306,7 +334,12 @@ class Gateway:
                     reason = blocker(t['job'])
                     t = dict(t, job=dict(t['job'], error=reason), wait_reason=reason)
                 details.append(t)
-        prompt = json.dumps(dict(actor=role,projects=repos,linked=details,**context,
+        if alert:
+            for item in details:
+                item['waiting_tickets'] = [reference(other) for other in tasks.values()
+                        if other['stage'] == 'Ready' and other.get('wait_reason')
+                        and 'Waiting for task '+reference(item)+' in this repository' in other['wait_reason']]
+        prompt = json.dumps(dict(actor=role,projects=repos,alert_read_only=bool(alert),linked=details,**context,
                                  reply_preferences=slack_soul.preferences(self.config,self.p),
                                  attachments='/inputs',request=text))
         with tempfile.TemporaryDirectory() as folder:
@@ -318,7 +351,10 @@ class Gateway:
         if scope(self.client,self.p,channel,user)!=repos:
             raise PermissionError
         self.db.execute('REPLACE INTO sessions VALUES(?,?,?,?)',(k,isolation+':'+thread,time.time()+86400,hops))
-        ticket = self.apply(plan,tasks,repos,origin,role,text)
+        if alert and plan['action'] not in ('reply','status'):
+            self.post(k, blocker(target['job']) if target.get('job') else target['stage'])
+            return
+        ticket = None if alert else self.apply(plan,tasks,repos,origin,role,text)
         if ticket:
             self.db.execute('INSERT OR IGNORE INTO watches VALUES(?,?,?,NULL,NULL)',(k,ticket,user))
         suffix = ''

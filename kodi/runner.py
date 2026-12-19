@@ -296,6 +296,7 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
     result_path = output/'result.json'
     result_path.unlink(missing_ok=True)
     started = time.monotonic()
+    timed_out = None
     try:
         worker_active.set(True)
         result = subprocess.run(args+command,input=(json.dumps({'event':'user','message':{'content':prompt}})+'\n'
@@ -307,14 +308,18 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
         if 0 <= result.returncode < 125:
             worker_active.set(False)
     except subprocess.TimeoutExpired as error:
+        timed_out = WorkerTimeout()
         stderr = error.stderr or ''
         record_default(stderr.decode(errors='replace') if isinstance(stderr,bytes) else stderr)
         for filename, data in (('events.jsonl', error.stdout), ('stderr.log', error.stderr)):
             (evidence/filename).write_bytes(data.encode() if isinstance(data, str) else data or b'')
         if on_usage: on_usage({'usage_unknown':True,'error':'timeout'},time.monotonic()-started)
-        raise WorkerTimeout(provider+' worker exceeded its time budget') from None
+        raise timed_out from None
     finally:
-        subprocess.run(['docker','rm','-f',name],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        cleanup = subprocess.run(['docker','rm','-f',name],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        if timed_out and role == 'author' and cleanup.returncode == 0:
+            worker_active.set(False)
+            timed_out.stopped = True
         if provider=='codex' and provenance is not None:
             try:
                 fd = os.open('codex-version.txt', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
