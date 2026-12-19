@@ -194,6 +194,13 @@ async function loadQuotaOnce() {
     $('quota-time').title = localTimestamp(data.checked_at);
   }
 }
+function openLinkedTicket() {
+  if (!state.data || !location.hash.startsWith('#ticket=')) return;
+  const id = new URLSearchParams(location.hash.slice(1)).get('ticket');
+  history.replaceState(null, '', location.pathname + location.search);
+  if (state.data.tasks.some((task) => task.id === id)) openDetail(id);
+  else notify('This ticket is unavailable on the current board.');
+}
 async function loadState() {
   try {
     state.data = await api('/api/state');
@@ -204,6 +211,7 @@ async function loadState() {
     renderBoard();
     renderRepositories();
     renderSystem();
+    openLinkedTicket();
   } catch (error) {
     $('connection').textContent = 'Disconnected';
     if (error.message !== 'Connect with the operator token.') notify(error.message);
@@ -543,6 +551,7 @@ $('stats-provider').onchange = (e) => {
   loadStats();
 };
 $('more-stats').onclick = () => loadStats(true);
+window.addEventListener('hashchange', openLinkedTicket);
 loadState();
 setInterval(() => {
   if (!$('login').open && !$('editor').open) loadState();

@@ -16,7 +16,7 @@ kodi = "kodi.cli:main"
 include = ["kodi*"]
 
 [tool.setuptools.package-data]
-kodi = ["skills/tdd/SKILL.md", "skills/tdd/LICENSE", "skills/tdd/agents/openai.yaml"]
+kodi = ["slack_agent/AGENTS.md", "skills/tdd/SKILL.md", "skills/tdd/LICENSE", "skills/tdd/agents/openai.yaml"]
 
 [project.optional-dependencies]
 slack = ["slack-sdk==3.53.0"]

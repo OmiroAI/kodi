@@ -148,6 +148,25 @@ class SlackTests(unittest.TestCase):
         self.g.tick()
         self.assertEqual(json.loads(Path(self.p['status_export']['path']).read_text())['tasks'],[])
 
+    @patch('kodi.slack.conversation.ask')
+    def test_dashboard_links_follow_draft_to_job(self, ask):
+        self.g.config['public_url'] = 'https://board.test'
+        ask.return_value = ('session', self.plan)
+        self.g.handle(self.body, 'initial')
+        task, = self.g.tasks(['demo']).values()
+        url = 'https://board.test#ticket=' + task['id']
+        posted = self.client.chat_postMessage.call_args.kwargs
+        self.assertIn('<'+url+'|D-', posted['text'])
+        self.assertTrue(posted['mrkdwn'])
+        with coordinator(self.config) as c:
+            c.sync()
+        task, = self.g.tasks(['demo']).values()
+        ref = '#' + str(task['job']['id'])
+        self.e.update(text='<@U0> status '+ref, ts='2')
+        self.g.handle(self.body, 'lookup')
+        self.assertIn('<'+url+'|'+ref+'>', self.client.chat_postMessage.call_args.kwargs['text'])
+        ask.assert_called_once()
+
     def test_no_inferred_authority(self):
         for role,text in [('human','investigate'),('api','fix this'),('agent','assess')]:
             with self.assertRaises((PermissionError,ValueError)):
