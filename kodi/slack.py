@@ -12,7 +12,7 @@ import tempfile
 import time
 import urllib.request
 
-from . import conversation, owner_review
+from . import conversation, owner_review, slack_alerts
 from .clarification import Intake
 from .slack_context import reference, render, snapshot
 from .dashboard import Dashboard, coordinator
@@ -136,6 +136,9 @@ class Gateway:
         CREATE TABLE IF NOT EXISTS sessions(k TEXT PRIMARY KEY, thread TEXT, expires REAL, hops INTEGER);
         CREATE TABLE IF NOT EXISTS watches(k TEXT, ticket TEXT, actor TEXT, ts TEXT, last TEXT,
           PRIMARY KEY(k,ticket));
+        CREATE TABLE IF NOT EXISTS owner_alerts(
+          event TEXT PRIMARY KEY, actor TEXT, ticket TEXT, revision INTEGER,
+          thread TEXT UNIQUE, answered INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS actions(id TEXT PRIMARY KEY,k TEXT,job INTEGER,sha TEXT,
           base TEXT,url TEXT,expires REAL,used INTEGER DEFAULT 0);
         ''')
@@ -164,7 +167,7 @@ class Gateway:
         if t['stage']=='Needs input' and t['job']:
             with coordinator(self.config) as c:
                 row = Intake(c).latest(t['job']['id'])
-                if row and row['state']=='waiting':
+                if row and row['state']=='waiting' and row['answer'] is None:
                     return dict(revision=row['revision'],question=json.loads(row['result'])['question'])
 
     def apply(self,plan,tasks,repos,origin,role,text):
@@ -227,6 +230,13 @@ class Gateway:
         role = admit(self.p,body,session and session['expires']>time.time())
         if not role:
             return
+        if channel.startswith('D') and e.get('thread_ts'):
+            alert = self.db.execute('SELECT * FROM owner_alerts WHERE thread=?', (k,)).fetchone()
+            if alert:
+                if (role == 'human' and user == self.p['approver'] == alert['actor']
+                        and not e.get('files') and self.p.get('owner_alerts') is True):
+                    self.post(k,slack_alerts.respond(self,alert,e.get('text','').strip(),origin))
+                return
         hops = session['hops'] if session and role=='api' else 0
         if role=='agent':
             now = time.time()
@@ -394,7 +404,7 @@ class Gateway:
     def tick(self):
         watches = self.db.execute('SELECT * FROM watches').fetchall()
         export = self.p.get('status_export')
-        if not watches and not export:
+        if not watches and not export and not self.p.get('owner_alerts'):
             return
         tasks = self.tasks(self.config['repos'])
         if export:
@@ -408,6 +418,12 @@ class Gateway:
             with tempfile.NamedTemporaryFile(dir=destination.parent,mode='w',delete=False) as f:
                 json.dump(dict(observed=time.time(),tasks=rows),f)
             os.replace(f.name,destination)
+        if self.p.get('owner_alerts') is True:
+            for task in tasks.values():
+                try:
+                    slack_alerts.alert(self,task)
+                except Exception as exc:
+                    print('Inspect Slack owner alert', type(exc).__name__, flush=True)
         for w in watches:
             try:
                 self.report(w,tasks[w['ticket']])
