@@ -169,7 +169,7 @@ class Gateway:
 
     def apply(self,plan,tasks,repos,origin,role,text):
         action = plan['action']
-        if action=='reply':
+        if action=='reply' or (action=='status' and not plan['ticket']):
             return None
         t = tasks.get(plan['ticket'])
         if action=='status' and t:

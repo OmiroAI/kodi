@@ -167,6 +167,24 @@ class SlackTests(unittest.TestCase):
         self.assertIn('<'+url+'|'+ref+'>', self.client.chat_postMessage.call_args.kwargs['text'])
         ask.assert_called_once()
 
+    @patch('kodi.slack.conversation.ask')
+    def test_general_status_without_a_ticket_is_read_only(self, ask):
+        self.p['read_apps'] = ['API']
+        self.e.update(text='<@U0> What was completed this week?')
+        ask.return_value = ('session', dict(self.plan,action='status',ticket='',reply='*Done* — none'))
+        for actor in ['native', 'api']:
+            if actor == 'api':
+                self.e.update(app_id='API', ts='2')
+            self.g.handle(self.body, actor)
+            self.assertEqual(self.client.chat_postMessage.call_args.kwargs['text'], '*Done* — none')
+        self.assertEqual(self.client.chat_postMessage.call_count, 2)
+        self.assertFalse(self.g.tasks(['demo']))
+        self.assertIsNone(self.g.db.execute('SELECT 1 FROM watches').fetchone())
+        with self.assertRaises(PermissionError):
+            self.g.apply(dict(self.plan,action='status',ticket='outside'),{},['demo'],'3','api','status')
+        with self.assertRaises(PermissionError):
+            self.g.apply(dict(self.plan,action='start',ticket=''),{},['demo'],'4','api','start demo')
+
     def test_no_inferred_authority(self):
         for role,text in [('human','investigate'),('api','fix this'),('agent','assess')]:
             with self.assertRaises((PermissionError,ValueError)):
