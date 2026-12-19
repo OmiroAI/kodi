@@ -110,7 +110,7 @@ class Coordinator:
             self.board=Board(config.get('board_url','http://127.0.0.1:38429'))
 
     def notification(self, event, text):
-        if not self.config.get('telegram_env'): return
+        if not self.config.get('telegram_env') or self.config.get('telegram_notifications',True) is False: return
         markup=None
         if event.startswith('ready:') and self.config.get('telegram',{}).get('enabled') is True:
             from .telegram_control import approval_markup
@@ -361,23 +361,6 @@ class Coordinator:
         from .clarification import Intake
         intake=Intake(self)
         intake.validate_setup()
-        if github.authenticated():
-            for key, repo in self.config['repos'].items():
-                if repo.get('enabled',True) is not True: continue
-                if not repo.get('github_repo'): continue
-                for issue in github.issues(repo['github_repo']):
-                    if self.dependency_blockers(dict(id=-1, repo=key, requirements=issue['body'] or '')): continue
-                    external=issue['url']
-                    if self.store.db.execute('SELECT 1 FROM jobs WHERE external_id=?',(external,)).fetchone(): continue
-                    body='Repo: '+key+'\n\n'+(issue['body'] or '')+'\n\nGitHub issue: '+external
-                    repository_id=settings.get('repository_ids',{}).get(key)
-                    task=(self.board.create(settings,issue['title'],body,external,repository_id=repository_id)
-                          if repository_id else self.board.create(settings,issue['title'],body,external))
-                    existing=self.store.db.execute('SELECT 1 FROM jobs WHERE external_id=?',(external,)).fetchone()
-                    if not existing:
-                        self.board.move(settings,task['id'],'Ready')
-                        task = dict(task, workflow_step_id=settings['steps']['Ready'])
-                        self._task_snapshot.append(task)
         for task in Coordinator.tracking_tasks(self):
             tracked=self.store.db.execute('SELECT * FROM jobs WHERE board_id=?',(task['id'],)).fetchone()
             if tracked:
@@ -402,15 +385,6 @@ class Coordinator:
             external=task.get('external_id') or 'board:'+task['id']
             existing=self.store.db.execute('SELECT 1 FROM jobs WHERE external_id=?',(external,)).fetchone()
             if not existing:
-                # Dashboard-created work must first have a durable GitHub issue.
-                if external.startswith('board:'):
-                    repo=self.config['repos'].get(repo_key,{})
-                    if not github.authenticated() or not repo.get('github_repo'):
-                        self.board.move(settings,task['id'],'Blocked')
-                        self.board.description(task['id'],description+'\n\nBlocked: Dedicated GitHub App/repository setup is required before dispatch.')
-                        self.notification('board-blocked:'+task['id'],'Kodi needs GitHub App setup before starting: '+task['title'])
-                        continue
-                    external=github.create_issue(repo['github_repo'],task['title'],description)
                 job=self.store.enqueue(external,repo_key,task['title'],description,task['id'],
                     dispatch_stage='Ready', initial_state='intake_pending' if self.config.get('clarification',{}).get('enabled') is True and author_provider(self.config, {'repo':repo_key}) != 'qwen' else 'queued')
                 intake.begin(job)
@@ -1022,6 +996,13 @@ class Coordinator:
         changed = git(checkout, 'diff', '--no-renames', '--name-only', '-z', 'main...'+sha,
                       '--', ':(glob,icase)**/AGENTS.md')
         self.store.evidence(job['id'], sha, 'agents_instructions', {'changed': bool(changed)})
+        from .report import changes
+        try:
+            report = changes(checkout, sha)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            report = 'Change statistics unavailable. Inspect the diff.'
+        self.store.evidence(job['id'], sha, 'change_report', {'text':report})
+        body += '\n\n'+report
         if changed:
             body = self.agents_warning + '\n\n' + body
         return body
@@ -1403,7 +1384,10 @@ class Coordinator:
             (job['id'], job['commit_sha'])).fetchone()
         if warning and json.loads(warning[0])['changed']:
             text += '\n' + self.agents_warning
-        if self.config.get('telegram',{}).get('enabled') is True:
+        stats = self.store.db.execute("SELECT data FROM evidence WHERE job=? AND sha=? AND kind='change_report' ORDER BY id DESC LIMIT 1",(job['id'],job['commit_sha'])).fetchone()
+        if stats:
+            text += '\n'+json.loads(stats[0])['text']
+        if self.config.get('telegram',{}).get('enabled') or self.config.get('slack'):
             row=self.store.db.execute("SELECT data FROM evidence WHERE job=? AND sha=? AND kind='author' ORDER BY id DESC LIMIT 1",(job['id'],job['commit_sha'])).fetchone()
             author=json.loads(row[0]) if row else {}
             text+='\n\n'+str(author.get('summary',''))[:700]+'\nCommit: '+job['commit_sha']

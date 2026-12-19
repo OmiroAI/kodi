@@ -15,9 +15,7 @@ class DependencySyncTests(unittest.TestCase):
         repo['readiness'] = [{'id': 'onboard-1', 'repo': 'project', 'checks': [
             {'id': 'qa', 'state': 'blocked', 'actor': 'operator', 'reason': 'QA unknown',
              'action': 'validate offline QA', 'evidence': 'example:qa'}]}]
-        with patch('kodi.github.authenticated', return_value=True), patch(
-                'kodi.github.issues', return_value=[]), patch(
-                'kodi.github.create_issue', return_value='issue-1') as create:
+        with patch('kodi.github.gh') as create:
             self.c.sync()
             create.assert_not_called()
             self.assertIn('onboard-1/qa', self.c.board.description.call_args.args[1])
@@ -28,7 +26,7 @@ class DependencySyncTests(unittest.TestCase):
             repo['enabled'] = True
             self.c.sync()
             self.c.sync()
-            create.assert_called_once()
+            create.assert_not_called()
         self.assertEqual(self.c.store.db.execute('select board_id from jobs').fetchone()[0], 'board-1')
 
     def test_claim_rechecks_catalog_without_resetting_history(self):
@@ -61,7 +59,7 @@ class DependencySyncTests(unittest.TestCase):
 
     def test_backlog_is_not_dispatched_after_resolution(self):
         self.task['workflow_step_id'] = 'backlog'
-        with patch('kodi.github.authenticated', return_value=False), patch('kodi.github.create_issue') as create:
+        with patch('kodi.github.authenticated', return_value=False), patch('kodi.github.gh') as create:
             self.c.sync()
         create.assert_not_called()
         self.assertEqual(self.c.store.db.execute('select count(*) from jobs').fetchone()[0], 0)

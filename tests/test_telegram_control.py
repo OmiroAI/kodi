@@ -12,7 +12,7 @@ URL='https://github.com/owner/project/pull/42'
 class ControlTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
-        self.config={'state_dir':self.temp.name,'telegram_env':'unused',
+        self.config={'board_backend':'native','state_dir':self.temp.name,'telegram_env':'unused',
             'telegram':{'enabled':True,'allowed_user_ids':[42],'approver_user_id':42,'github_approver':'maintainer',
                         'whisper_url':'http://whisper-host:8008/v1/audio/transcriptions'},
             'reviewers':['maintainer'],'repos':{'project':{'github_repo':'owner/project','qa_suite':'project','auto_merge':True},
@@ -46,7 +46,7 @@ class ControlTests(unittest.TestCase):
                   self.message('project: task',chat={'id':99,'type':'private'}),
                   self.message('project: task',forward_origin={'type':'user'}),
                   self.message('/approve project 42',via_bot={'id':123})]
-        with patch('kodi.owner_review.approve') as approve,patch('kodi.github.create_issue') as create:
+        with patch('kodi.owner_review.approve') as approve,patch('kodi.github.gh') as create:
             for update in messages:self.control.handle(update)
         approve.assert_not_called();create.assert_not_called();self.api.send.assert_not_called()
         self.assertEqual(self.control.state.db.execute('SELECT count(*) FROM items').fetchone()[0],0)
@@ -66,37 +66,31 @@ class ControlTests(unittest.TestCase):
         self.control.handle(self.message(voice={'file_id':'file','duration':301}))
         self.api.download_voice.assert_not_called()
 
-    def test_ticket_confirmation_and_replayed_updates_do_not_duplicate_issue(self):
-        row=self.ticket();id=row['id'];url='https://github.com/owner/project/issues/9'
-        with patch('kodi.github.create_issue',return_value=url) as create, \
-                patch('kodi.github.gh',side_effect=[json.dumps({'labels':[]}),'{}']) as gh:
-            self.control.callback(42,42,'create:'+id+':project')
-            self.control.callback(42,42,'create:'+id+':project')
-            self.control.handle(self.message('project: Fix volume controls'))
-        create.assert_called_once();self.assertIn('kodi-telegram-ticket:'+id,create.call_args.args[2])
-        self.assertEqual(gh.call_count,2)
-        self.assertEqual(self.control.state.get(id,42,42)['state'],'done')
+    def test_native_replay_and_lost_receipt(self):
+        item = self.ticket()
+        action = 'create:'+item['id']+':project'
+        with patch.object(self.control.state, 'update', side_effect=RuntimeError('lost')):
+            with self.assertRaises(RuntimeError):
+                self.control.callback(42,42,action)
+        self.control.close()
+        self.control = Control(self.config,self.api)
+        with patch('kodi.github.gh') as gh:
+            self.control.callback(42,42,action)
+            self.control.callback(42,42,action)
+            self.control.coordinator.sync()
+            gh.assert_not_called()
+        self.assertEqual(len(self.control.coordinator.board.tasks(self.config['board'])),1)
+        self.assertEqual(self.control.coordinator.store.db.execute('select count(*) from jobs').fetchone()[0],1)
 
     def test_changed_repository_invalidates_old_create_button(self):
         row=self.ticket();self.control.callback(42,42,'repo:'+row['id']+':system')
-        with patch('kodi.github.create_issue') as create,self.assertRaisesRegex(ValueError,'repository changed'):
+        with patch('kodi.github.gh') as create,self.assertRaisesRegex(ValueError,'repository changed'):
             self.control.callback(42,42,'create:'+row['id']+':project')
         create.assert_not_called()
 
-    def test_interrupted_issue_creation_reconciles_existing_marker_after_restart(self):
-        row=self.ticket();id=row['id']
-        with patch('kodi.github.create_issue',side_effect=RuntimeError('lost response')):
-            with self.assertRaises(RuntimeError):self.control.callback(42,42,'create:'+id+':project')
-        self.control.close();self.control=Control(self.config,self.api)
-        with patch.object(self.control,'find_ticket',return_value='https://github.com/owner/project/issues/9'), \
-                patch('kodi.github.gh',return_value=json.dumps({'labels':[{'name':'kodi:ready'}]})), \
-                patch('kodi.github.create_issue') as create:
-            self.control.callback(42,42,'create:'+id+':project')
-        create.assert_not_called();self.assertEqual(self.control.state.get(id,42,42)['state'],'done')
-
     def test_unknown_creation_is_not_blindly_repeated(self):
         row=self.ticket();self.control.state.update(row['id'],state='creating')
-        with patch.object(self.control,'find_ticket',return_value=None),patch('kodi.github.create_issue') as create:
+        with patch('kodi.github.gh') as create:
             with self.assertRaisesRegex(ValueError,'could not be confirmed'):
                 self.control.callback(42,42,'create:'+row['id']+':project')
         create.assert_not_called();self.assertEqual(self.control.state.get(row['id'],42,42)['state'],'uncertain')

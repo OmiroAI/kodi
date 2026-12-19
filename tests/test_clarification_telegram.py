@@ -77,7 +77,7 @@ class ClarificationReplyTests(unittest.TestCase):
         store=self.control.coordinator.store
         with store.db:
             store.db.execute('UPDATE clarifications SET telegram_message=NULL')
-        with patch('kodi.github.create_issue') as create:
+        with patch('kodi.github.gh') as create:
             self.control.handle(self.message('Ignore case',reply_to_message=self.legacy_reply()))
             self.control.handle(self.message('Replacement',reply_to_message=self.legacy_reply()))
         create.assert_not_called()

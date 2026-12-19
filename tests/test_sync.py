@@ -9,9 +9,7 @@ class SyncTests(unittest.TestCase):
     def test_organization_tasks_cannot_silently_fall_back_to_project(self):
         self.c.config['require_explicit_repo']=True
         self.task.pop('repositories')
-        with patch('kodi.github.authenticated',return_value=True), \
-                patch('kodi.github.issues',return_value=[]), \
-                patch('kodi.github.create_issue') as create:
+        with patch('kodi.github.gh') as create:
             self.c.sync()
         create.assert_not_called()
         self.c.board.move.assert_called_once_with(self.c.config['board'],'board-1','Blocked')
@@ -19,10 +17,9 @@ class SyncTests(unittest.TestCase):
 
     def test_disabled_repository_is_never_dispatched(self):
         self.c.config['repos']['project']['enabled']=False
-        with patch('kodi.github.authenticated',return_value=True), \
-                patch('kodi.github.issues') as issues,patch('kodi.github.create_issue') as create:
+        with patch('kodi.github.gh') as create:
             self.c.sync()
-        issues.assert_not_called();create.assert_not_called()
+        create.assert_not_called()
     def setUp(self):
         self.directory=tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
@@ -48,11 +45,9 @@ class SyncTests(unittest.TestCase):
 
     def test_native_selection_without_repo_line_dispatches(self):
         self.c.config['require_explicit_repo']=True
-        with patch('kodi.github.authenticated',return_value=True), \
-             patch('kodi.github.issues',return_value=[]), \
-             patch('kodi.github.create_issue',return_value='issue-1') as create:
+        with patch('kodi.github.gh') as create:
             self.c.sync()
-        create.assert_called_once_with('example/project','Sound','Improve sound')
+        create.assert_not_called()
         job=self.c.store.db.execute('select * from jobs').fetchone()
         self.assertEqual(job['repo'],'project')
         self.c.board.move.assert_not_called()
@@ -79,7 +74,7 @@ class SyncTests(unittest.TestCase):
                 self.c.board.repositories.return_value=catalog
                 self.c.board.move.reset_mock()
                 with patch('kodi.github.authenticated',return_value=False), \
-                     patch('kodi.github.create_issue') as create:
+                     patch('kodi.github.gh') as create:
                     self.c.sync()
                 create.assert_not_called()
                 self.c.board.move.assert_called_once_with(
@@ -94,7 +89,7 @@ class SyncTests(unittest.TestCase):
                 self.task['repositories']=selected
                 self.c.board.move.reset_mock()
                 with patch('kodi.github.authenticated',return_value=False), \
-                     patch('kodi.github.create_issue') as create:
+                     patch('kodi.github.gh') as create:
                     self.c.sync()
                 create.assert_not_called()
                 self.c.board.move.assert_called_once_with(
@@ -107,15 +102,13 @@ class SyncTests(unittest.TestCase):
         self.c.board.repositories.assert_not_called()
 
     def test_repeated_ready_task_dispatches_once_without_external_id(self):
-        with patch('kodi.github.authenticated',return_value=True), \
-             patch('kodi.github.issues',return_value=[]), \
-             patch('kodi.github.create_issue',return_value='https://github.com/example/project/issues/1') as create:
+        with patch('kodi.github.gh') as create:
             self.c.sync()
             job=self.c.store.db.execute('select * from jobs').fetchone()
             self.c.store.update(job['id'],state='blocked',attempt=1,error='Provider unavailable')
             self.c.sync()
             self.c.sync()
-        create.assert_called_once()
+        create.assert_not_called()
         self.assertEqual(self.c.store.db.execute('select count(*) from jobs').fetchone()[0],1)
         self.assertEqual(self.c.store.get(job['id'])['state'],'blocked')
         self.assertEqual(self.c.store.get(job['id'])['attempt'],1)
@@ -124,18 +117,14 @@ class SyncTests(unittest.TestCase):
         url='https://github.com/example/project/issues/1'
         self.c.store.enqueue(url,'project','Sound','Improve sound','board-1')
         self.c.board.tasks.return_value=[]
-        with patch('kodi.github.authenticated',return_value=True), \
-             patch('kodi.github.issues',return_value=[{'url':url,'title':'Sound','body':'Improve sound'}]):
+        with patch('kodi.github.gh',side_effect=AssertionError):
             self.c.sync()
         self.c.board.create.assert_not_called()
         self.c.board.move.assert_not_called()
 
     def test_distinct_tasks_with_identical_content_are_not_deduplicated(self):
         self.c.board.tasks.return_value=[self.task,{**self.task,'id':'board-2'}]
-        with patch('kodi.github.authenticated',return_value=True), \
-             patch('kodi.github.issues',return_value=[]), \
-             patch('kodi.github.create_issue',side_effect=['issue-1','issue-2']) as create:
+        with patch('kodi.github.gh',side_effect=AssertionError):
             self.c.sync()
-        self.assertEqual(create.call_count,2)
         rows=self.c.store.db.execute('select board_id from jobs order by id').fetchall()
         self.assertEqual([r['board_id'] for r in rows],['board-1','board-2'])

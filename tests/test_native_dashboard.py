@@ -80,7 +80,7 @@ class NativeDashboardTests(unittest.TestCase):
             thread.join(5)
         self.assertFalse(thread.is_alive())
         self.assertEqual(errors, [])
-        with patch('kodi.coordinator.github.authenticated', return_value=True), patch('kodi.coordinator.github.issues', return_value=[]), patch('kodi.coordinator.github.create_issue', return_value='https://github.com/ExampleOrg/project/issues/1'):
+        with patch('kodi.github.gh') as create:
             self.c.sync()
             self.c.sync()
         self.assertEqual(self.c.store.db.execute('SELECT COUNT(*) FROM jobs WHERE board_id=?', (task['id'],)).fetchone()[0], 1)
@@ -139,7 +139,7 @@ class NativeDashboardTests(unittest.TestCase):
     def test_ready_job_dispatches_once_after_capacity_frees(self):
         task = self.draft()
         self.app.mutate('/api/tasks/'+task['id']+'/stage', {'stage': 'Ready'})
-        with patch('kodi.coordinator.github.authenticated', return_value=True), patch('kodi.coordinator.github.issues', return_value=[]), patch('kodi.coordinator.github.create_issue', return_value='https://github.com/ExampleOrg/project/issues/1'):
+        with patch('kodi.github.gh') as create:
             self.c.sync()
         job = self.c.store.db.execute('SELECT * FROM jobs WHERE board_id=?', (task['id'],)).fetchone()
         busy = self.c.store.enqueue('busy', 'other', 'Busy', 'Requirements')
@@ -159,9 +159,7 @@ class NativeDashboardTests(unittest.TestCase):
     def test_ready_uses_existing_scheduler_intake(self):
         task = self.draft()
         self.app.mutate('/api/tasks/'+task['id']+'/stage', {'stage': 'Ready'})
-        with patch('kodi.coordinator.github.authenticated', return_value=True), \
-                patch('kodi.coordinator.github.issues', return_value=[]), \
-                patch('kodi.coordinator.github.create_issue', return_value='https://github.com/ExampleOrg/project/issues/1'):
+        with patch('kodi.github.gh') as create:
             self.c.sync()
         row = self.c.store.db.execute('SELECT * FROM jobs WHERE board_id=?', (task['id'],)).fetchone()
         self.assertIsNotNone(row)

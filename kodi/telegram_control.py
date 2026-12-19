@@ -105,7 +105,7 @@ class Control:
                     self.api.send(HELP);return
                 if command=='/prs':self.prs(user,chat);return
                 if command=='/drafts':
-                    rows=self.state.db.execute("SELECT * FROM items WHERE kind='ticket' AND user_id=? AND chat_id=? AND state IN ('pending','creating','uncertain') AND expires>? ORDER BY created DESC LIMIT 5",(user,chat,time.time())).fetchall()
+                    rows=self.state.db.execute("SELECT * FROM items WHERE kind='ticket' AND user_id=? AND chat_id=? AND state IN ('pending','native_pending','creating','uncertain') AND expires>? ORDER BY created DESC LIMIT 5",(user,chat,time.time())).fetchall()
                     for row in rows:self.show_draft(row)
                     if not rows:self.api.send('No unfinished ticket drafts.')
                     return
@@ -199,7 +199,7 @@ class Control:
     def show_draft(self,item):
         if item['state']!='pending':
             data=json.loads(item['data']);result=json.loads(item['result'] or '{}')
-            if item['state']=='creating':
+            if item['state'] in ('creating','native_pending'):
                 label='Ticket creation needs a status check.'
                 if result.get('issue_url'):label='Ticket created; queue delivery needs a status check.\n'+result['issue_url']
                 self.api.send(label,{'inline_keyboard':[[{'text':'Check / resume','callback_data':f"create:{item['id']}:{data['repo']}"}]]})
@@ -237,39 +237,30 @@ class Control:
             self.show_draft(self.state.get(id,user,chat));return
         raise ValueError('Unknown action.')
 
-    def find_ticket(self,repo,marker):
-        for i,page in enumerate(github.api_pages('repos/'+repo+'/issues?state=all&sort=created&direction=desc&per_page=100')):
-            for issue in page:
-                if marker in (issue.get('body') or '') and 'pull_request' not in issue:return issue['html_url']
-            if i>=4:break
-        return None
-
-    def create_ticket(self,item):
-        data=json.loads(item['data']);key=data.get('repo')
-        if key is None:raise ValueError('Choose a repository first.')
-        self.repo_key(key);repo=self.config['repos'][key]['github_repo'];id=item['id']
-        result=json.loads(item['result'] or '{}');url=result.get('issue_url')
-        if item['state']=='done':self.api.send('Already created: '+url);return
-        if item['state'] in ('cancelled','uncertain'):raise ValueError('This draft cannot be submitted again. Check the repository before making a new draft.')
-        marker='<!-- kodi-telegram-ticket:'+id+' -->'
-        if item['state']=='creating' and not url:
-            url=self.find_ticket(repo,marker)
-            if not url:
-                self.state.update(id,state='uncertain')
-                raise ValueError('The previous creation could not be confirmed. Check the repository before making a new draft.')
-        if not url:
-            if not self.state.claim(id,'pending','creating'):raise ValueError('This ticket is already being created.')
-            body=data['body']+'\n\n'+marker
-            url=github.create_issue(repo,data['title'],body)
-        prefix='https://github.com/'+repo+'/issues/'
-        if not url.startswith(prefix) or not url[len(prefix):].isdigit():raise RuntimeError('Unexpected issue destination')
-        self.state.update(id,state='creating',result={'issue_url':url})
-        number=url[len(prefix):]
-        issue=json.loads(github.gh('api','repos/'+repo+'/issues/'+number))
-        if 'kodi:ready' not in {label['name'] for label in issue.get('labels',[])}:
-            github.gh('api','--method','POST','repos/'+repo+'/issues/'+number+'/labels','--input','-',stdin=json.dumps({'labels':['kodi:ready']}))
-        self.state.update(id,state='done',result={'issue_url':url})
-        self.api.send('Created and queued for Kodi: '+url)
+    def create_ticket(self, item):
+        data = json.loads(item['data'])
+        key = self.repo_key(data.get('repo') or '')
+        result = json.loads(item['result'] or '{}')
+        if item['state'] == 'done':
+            self.api.send('Already created: ' + (result.get('task') or result.get('issue_url', '')))
+            return
+        if item['state'] == 'creating':
+            self.state.update(item['id'], state='uncertain')
+            raise ValueError('Legacy creation could not be confirmed. Check the repository.')
+        if item['state'] not in ('pending', 'native_pending'):
+            raise ValueError('Cannot submit this draft again.')
+        c = self.coordinator
+        if self.config.get('board_backend') != 'native':
+            raise ValueError('Enable the native board before ticket submission.')
+        if re.search(r'^Repo:', data['body'], re.M | re.I):
+            raise ValueError('Use the repository selector instead of Repo: lines.')
+        if item['state'] == 'pending' and not self.state.claim(item['id'], 'pending', 'native_pending'):
+            raise ValueError('Already submitting.')
+        settings = c.config['board']
+        task = c.board.create(settings, data['title'], 'Repo: '+key+'\n\n'+data['body'],
+                              'telegram:'+item['id'], settings.get('repository_ids',{}).get(key), ready=True)
+        self.state.update(item['id'], state='done', result={'task': task['id']})
+        self.api.send('Submitted to Kodi Engine: '+task['id'])
 
     def job_for_pr(self,key,number):
         repo=self.config['repos'][key]['github_repo'];url=f'https://github.com/{repo}/pull/{number}'

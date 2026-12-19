@@ -13,7 +13,7 @@
   <rect x="1" y="1" width="878" height="484" rx="18" fill="#f7faf9" stroke="#b2c9c6"/>
   <g text-anchor="middle">
     <rect x="30" y="24" width="248" height="66" rx="9" fill="#fff" stroke="#b2c9c6"/>
-    <text x="154" y="52" class="name">GitHub</text><text x="154" y="75" class="detail">Issues and existing PRs</text>
+    <text x="154" y="52" class="name">GitHub</text><text x="154" y="75" class="detail">Existing PRs</text>
     <rect x="316" y="24" width="248" height="66" rx="9" fill="#fff" stroke="#b2c9c6"/>
     <text x="440" y="52" class="name">Native dashboard</text><text x="440" y="75" class="detail">HTML, CSS and JavaScript</text>
     <rect x="602" y="24" width="248" height="66" rx="9" fill="#fff" stroke="#b2c9c6"/>

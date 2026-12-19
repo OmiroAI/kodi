@@ -343,7 +343,7 @@ class Intake:
             return
         text=row['input_text']+'\n\n---\nKodi clarification\n\n## Proposed ticket\n'+value['description']
         if row['state']=='waiting':
-            text+='\n\n## Needs input\n'+value['question']+'\n\nReply to the Telegram question, or add your answer here and move this task to Ready.'
+            text+='\n\n## Needs input\n'+value['question']+'\n\nReply to the original question, or add your answer here and move this task to Ready.'
         with self.store.db:
             self.store.db.execute('UPDATE clarifications SET board_description=? WHERE job=? AND revision=?',
                                   (text,job['id'],row['revision']))

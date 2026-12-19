@@ -20,8 +20,8 @@ coordinator process; there is no new agent framework, web server or public port.
 - Reply to a clarification message to answer on the same ticket when [ticket clarification](ticket-clarification.md) is enabled.
 - `/help` shows the available commands.
 
-Confirming a ticket creates a GitHub issue and adds `kodi:ready`, using the
-existing App publisher and queue. It appears on the board during the next sync.
+Confirming a ticket writes a Ready card on the native board. Kodi Engine
+picks it up during the next sync. The native backend is required for intake.
 Only enabled, operator-configured repositories can be targeted.
 
 ## Approval identity and boundaries
@@ -49,8 +49,8 @@ auto_merge policy remain. Approval does not enable auto-merge on a repository.
 
 Private `state_dir/telegram.sqlite` stores drafts, expiring approval actions,
 update offset and outcomes. Replayed updates cannot create duplicate tickets.
-An interrupted issue creation is reconciled through its unique body marker;
-uncertain creation with no matching issue is not blindly repeated. Replayed
+Retrying interrupted native creation reuses the unique draft key.
+Check legacy in-flight submissions manually before recreating them. Replayed
 approval actions first check existing same-SHA human reviews. Unknown outcomes
 require checking GitHub or obtaining a new card, rather than carrying approval
 to another commit. The bot consumes notification-only historical updates on its
@@ -85,7 +85,7 @@ configuration file without starting polling. Verify the Whisper endpoint with a
 known non-private sample. After human merge approval, install the approved code,
 atomically activate the staged config, and restart the coordinator only when no
 job is running. Send `/start`, then a text draft and a voice note. Confirm that
-no issue is created until the Create button is pressed. Test a ready PR approval
+no ticket is created until the Create button is pressed. Test a ready PR approval
 and verify GitHub records the configured human on the displayed commit. Verify an
 old card cannot approve an updated PR. Keep normal protected merge requirements.
 
