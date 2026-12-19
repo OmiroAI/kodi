@@ -22,6 +22,12 @@ def digest(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True).encode()).hexdigest()
 
 
+def live_membership(p, channel):
+    rule = p['channels'].get(channel, {})
+    return (not channel.startswith('D') and rule.get('membership') == 'live'
+            and 'members' not in rule and not p.get('chatgpt_home'))
+
+
 def admit(p, body, active):
     e = body.get('event',{})
     user, channel = e.get('user'), e.get('channel')
@@ -40,14 +46,16 @@ def admit(p, body, active):
                 and e.get('app_id') == actor['app'] and not e.get('files')):
             return
         return 'agent'
-    if user not in p['humans'] or e.get('bot_id') or e.get('bot_profile') or e.get('subtype')=='bot_message':
+    if user not in p['humans'] and not live_membership(p, channel):
+        return
+    if e.get('bot_id') or e.get('bot_profile') or e.get('subtype')=='bot_message':
         return
     if channel.startswith('D') and e.get('channel_type') == 'im':
         pass
     elif channel not in p['channels'] or not (mention or (active and e.get('thread_ts'))):
         return
     if e.get('app_id') or not e.get('client_msg_id'):
-        return 'api' if e.get('app_id') in p.get('read_apps',[]) else None
+        return 'api' if user in p['humans'] and e.get('app_id') in p.get('read_apps',[]) else None
     return 'human'
 
 
@@ -58,6 +66,25 @@ def scope(client,p,channel,user):
     info = client.conversations_info(channel=channel)['channel']
     if not info.get('is_member') or info.get('is_shared') or info.get('is_archived'):
         raise PermissionError
+    if live_membership(p, channel):
+        if info.get('is_ext_shared') or info.get('is_pending_ext_shared'):
+            raise PermissionError
+        if user not in p.get('peers', {}):
+            profile = client.users_info(user=user)['user']
+            if (profile.get('id') != user or profile.get('team_id') != p['team']
+                    or profile.get('deleted', True) or profile.get('is_bot', True)
+                    or profile.get('is_app_user') or profile.get('is_stranger')):
+                raise PermissionError
+        cursor = ''
+        seen = set()
+        while True:
+            page = client.conversations_members(channel=channel, limit=200, cursor=cursor)
+            if user in page['members']:
+                return rule['repos']
+            cursor = page.get('response_metadata', {}).get('next_cursor')
+            if not cursor or cursor in seen:
+                raise PermissionError
+            seen.add(cursor)
     members = client.conversations_members(channel=channel,limit=200)
     if members.get('response_metadata',{}).get('next_cursor') or set(members['members']) != set(rule['members']):
         raise PermissionError
@@ -316,7 +343,7 @@ class Gateway:
         if w['actor'] in self.p.get('peers',{}):
             if channel not in self.p['peers'][w['actor']]['channels']:
                 return
-        elif w['actor'] not in self.p['humans']:
+        elif w['actor'] not in self.p['humans'] and not live_membership(self.p, channel):
             return
         if t['repo'] not in scope(self.client,self.p,channel,w['actor']):
             return
@@ -387,6 +414,9 @@ def serve(config,p):
     os.umask(0o077)
     lock = (Path(config['state_dir'])/'slack.lock').open('a')
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    for channel, rule in p['channels'].items():
+        if 'membership' in rule and not live_membership(p, channel):
+            raise ValueError('Live membership requires shared inference and no static member list')
     if p.get('chatgpt_home') and (set(p['humans']) != {p['approver']} or p.get('peers') or p.get('read_apps')):
         raise PermissionError('Use a dedicated shared inference backend for multiple senders')
     client = WebClient(token=os.environ['KODI_SLACK_BOT_TOKEN'],retry_handlers=[])

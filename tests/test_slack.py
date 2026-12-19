@@ -32,6 +32,66 @@ class SlackTests(unittest.TestCase):
         self.plan = dict.fromkeys(FIELDS,'')
         self.plan.update(action='start',repo='demo',title='Repair',requirements='Fix demo',reply='Checking')
 
+    def live_channel(self):
+        self.p['channels']['C'] = dict(membership='live', repos=['demo'])
+        self.e['user'] = 'U3'
+        self.client.users_info.return_value = {
+            'user': dict(id='U3', team_id='T', deleted=False, is_bot=False)}
+        self.client.conversations_members.return_value = {'members': ['U0', 'U3']}
+
+    @patch('kodi.slack.conversation.ask')
+    def test_channel_invite_removal_and_reporting(self, ask):
+        self.live_channel()
+        ask.return_value = ('session', self.plan)
+        self.g.handle(self.body, 'first')
+        self.assertEqual(len(self.g.tasks(['demo'])), 1)
+        self.g.tick()
+        self.assertTrue(self.client.chat_postMessage.called)
+        self.client.reset_mock()
+        self.client.conversations_members.return_value = {'members': ['U0']}
+        self.e.update(thread_ts='1', ts='2', text='fix demo')
+        with self.assertRaises(PermissionError):
+            self.g.handle(self.body, 'second')
+        self.assertEqual(ask.call_count, 1)
+        with coordinator(self.config) as c:
+            c.sync()
+        self.g.tick()
+        self.client.chat_update.assert_not_called()
+        self.client.chat_postMessage.assert_not_called()
+
+    @patch('kodi.slack.conversation.ask')
+    def test_removal_during_turn_blocks_dispatch(self, ask):
+        self.live_channel()
+        self.client.conversations_members.side_effect = [
+            {'members': ['U0'], 'response_metadata': {'next_cursor': 'next'}},
+            {'members': ['U3']}, {'members': ['U0']}]
+        ask.return_value = ('session', self.plan)
+        with self.assertRaises(PermissionError):
+            self.g.handle(self.body, 'first')
+        ask.assert_called_once()
+        self.assertFalse(self.g.tasks(['demo']))
+        self.client.chat_postMessage.assert_not_called()
+
+    def test_membership_does_not_grant_other_permissions(self):
+        self.live_channel()
+        self.p['read_apps'] = ['API']
+        for change in [dict(channel='D1', channel_type='im'), dict(channel='other'),
+                       dict(app_id='API'), dict(bot_id='B'), dict(text='hello')]:
+            self.assertIsNone(admit(self.p, dict(self.body, event=dict(self.e, **change)), False))
+        with self.assertRaises(PermissionError):
+            self.g.approve({'user': {'id': 'U3'}})
+        for change in [dict(is_bot=True), dict(deleted=True), dict(team_id='other'),
+                       dict(is_app_user=True), dict(id='U4')]:
+            with patch.dict(self.client.users_info.return_value['user'], change):
+                with self.assertRaises(PermissionError):
+                    scope(self.client, self.p, 'C', 'U3')
+        for flag in ['is_shared', 'is_ext_shared', 'is_archived', 'is_pending_ext_shared']:
+            with patch.dict(self.client.conversations_info.return_value['channel'], {flag: True}):
+                with self.assertRaises(PermissionError):
+                    scope(self.client, self.p, 'C', 'U3')
+        self.p['chatgpt_home'] = 'operator'
+        self.assertIsNone(admit(self.p, self.body, False))
+
     def test_no_ambient_or_forged_calls(self):
         for change in [dict(text='hi'),dict(user='U0'),dict(user='U3'),dict(bot_id='B'),
                        dict(app_id='A'),dict(edited=True),dict(subtype='message_changed')]:
