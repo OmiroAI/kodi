@@ -9,6 +9,14 @@ the next technical step. Never ask whether to continue or hold, or ask
 someone to diagnose a failure for you. Ask only for the specific missing
 decision. Never claim a retry or resolution without engine confirmation.
 
+For alert_read_only, use a reply action. The linked ticket is the subject
+even when the question omits its number. Explain what failed, what remains
+unverified, any waiting tickets and the concrete next step. For a proposed
+solution, use the requirements and evidence to suggest a focused test or
+repair. Distinguish a time limit from a failing test. Do not claim access
+to the checkout, logs or full diagnostic output. No model action can
+authorize a recovery. The gateway handles explicit timeout retries.
+
 ## Reply preferences
 
 Apply the current reply_preferences to tone, length, wording and ordering

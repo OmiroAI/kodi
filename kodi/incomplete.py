@@ -1,10 +1,12 @@
 """Scoped operator recovery of unpublished, tracked edits on the native board."""
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 
 from .job_control import inspect, latest, uncertain_merge
-from .runner import git
+from .runner import git, WorkerTimeout
+from . import failures
 
 
 def correctable(author):
@@ -30,28 +32,73 @@ def fingerprint(intake, job):
     return identity
 
 
+def author_timeout(store, job):
+    failure = failures.latest(store, job['id'], 'author', str(job['attempt']))
+    return bool(failure and failure.get('reason') == 'execution_deadline')
+
+
+def extension(c, job):
+    """One longer author attempt. Never change review, QA or global deadlines."""
+    seconds = c.config.get('worker_timeout', 900)
+    if (type(seconds) is not int or not 0 < seconds < 1800
+            or latest(c.store, job['id'], 'author_extension')
+            or not author_timeout(c.store, job)
+            or job['attempt'] >= c.config.get('max_attempts', 3)
+            or job['commit_sha'] or job['pr_url'] or job['external_id'].startswith('learning:')
+            or uncertain_merge(c.store, job['id'])
+            or (c.store.delivery_contract(job['id']) or {}).get('task_type') != 'IMPLEMENTATION'
+            or c.store.db.execute('SELECT 1 FROM capacity_claims WHERE job=? AND released IS NULL',
+                                  (job['id'],)).fetchone()):
+        return None
+    return dict(attempt=job['attempt']+1, seconds=min(seconds*2, 1800))
+
+
+TIMEOUT_GUIDANCE = ('The previous coding worker timed out. Continue from the existing diff. '
+                    'Check remaining requirements, run focused tests early, avoid repeated full builds '
+                    'and reserve time to submit an accurate report before the deadline.')
+
+
+def extend_running(c, intake, job, stopped):
+    budget = extension(c, job)
+    if not stopped or not budget:
+        return None
+    try:
+        fingerprint(intake, job)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return None
+    c.store.evidence(job['id'], '', 'author_extension', budget)
+    return budget
+
+
 def preview(c, number):
     from .clarification import Intake
     job = c.store.get(number)
     plan = inspect(c.store, number)
-    report = latest(c.store, number, 'delivery_rejected') or {}
-    author = json.loads(report.get('author_report') or '{}')
+    timeout = (job['error'] or '').startswith('timeout:')
+    budget = extension(c, job) if timeout else None
+    if not timeout:
+        report = latest(c.store, number, 'delivery_rejected') or {}
+        author = json.loads(report.get('author_report') or '{}')
+        if (not (job['error'] or '').startswith('delivery_incomplete:')
+                or latest(c.store, number, 'incomplete_resume') or not correctable(author)
+                or report.get('contract') != c.store.delivery_contract(number)
+                or (report.get('contract') or {}).get('task_type') != 'IMPLEMENTATION'):
+            raise ValueError('No eligible incomplete implementation')
     if (not getattr(c.board, 'native', False) or not job['board_id'] or job['state'] != 'blocked'
             or job['commit_sha'] or job['pr_url'] or job['external_id'].startswith('learning:')
-            or not (job['error'] or '').startswith('delivery_incomplete:')
+            or (timeout and not budget)
             or not 0 < job['attempt'] < c.config.get('max_attempts', 3)
             or plan['capacity'] or any(r['status']=='running' for r in plan['invocations'])
-            or uncertain_merge(c.store, number) or latest(c.store, number, 'incomplete_resume')
-            or not correctable(author)
-            or report.get('contract') != c.store.delivery_contract(number)
-            or (report.get('contract') or {}).get('task_type') != 'IMPLEMENTATION'):
+            or uncertain_merge(c.store, number)):
         raise ValueError('Not an idle incomplete implementation with remaining attempts')
     identity = fingerprint(Intake(c), job)
-    digest = hashlib.sha256(json.dumps([plan['digest'], identity], sort_keys=True).encode()).hexdigest()
-    return dict(digest=digest, identity=identity)
+    digest = hashlib.sha256(json.dumps([plan['digest'], identity, budget], sort_keys=True).encode()).hexdigest()
+    return dict(digest=digest, identity=identity, extension=budget)
 
 
-def resume(c, number, digest, reference):
+def resume(c, number, digest, reference, diagnosis=''):
+    if len(diagnosis) > 1200:
+        raise ValueError('Diagnosis must be at most 1200 characters')
     with c.store.write(number):
         plan = preview(c, number)
         if plan['digest'] != digest or not reference.strip():
@@ -65,7 +112,9 @@ def resume(c, number, digest, reference):
             raise ValueError('Blocked task or requirements changed')
         task['workflow_step_id'] = steps['Ready']
         c.store.db.execute('UPDATE dashboard_tasks SET data=? WHERE id=?', (json.dumps(task), job['board_id']))
-        c.store.evidence(number, '', 'incomplete_resume', dict(plan, reference=reference))
+        if plan['extension']:
+            c.store.evidence(number, '', 'author_extension', plan['extension'])
+        c.store.evidence(number, '', 'incomplete_resume', dict(plan, reference=reference, diagnosis=diagnosis))
         c.store.update(number, state='queued', error=None)
 
 
@@ -80,4 +129,8 @@ def continuation(intake, job):
     if (task.get('discarded') or task['workflow_step_id'] != intake.config['board']['steps']['Ready']
             or task['description'].split('\n\n---\nKodi status:')[0].rstrip() != job['requirements'].rstrip()):
         raise ValueError('Recovery task changed')
-    return {'feedback': 'Continue the retained changes. Inspect outstanding requirements and rerun verification.'}
+    guidance = (TIMEOUT_GUIDANCE if plan.get('extension') else
+                'Continue the retained changes. Inspect outstanding requirements and rerun verification.')
+    if plan.get('diagnosis'):
+        guidance += '\nDiagnostic evidence only. Verify against the checkout and preserve scope:\n' + plan['diagnosis']
+    return {'feedback': guidance, 'extension': plan.get('extension')}

@@ -802,6 +802,7 @@ class Coordinator:
                     lambda:decision(self.config,self.store,job,checkout,directory,run_worker))
             feedback=(continuation.get('feedback') or '') if continuation else ''
             substantive_failure=bool(continuation and continuation.get('substantive_failure'))
+            extended = (continuation or {}).get('extension')
             retried_incomplete = False
             for attempt in range(job['attempt']+1 if continuation else 1,self.config.get('max_attempts',3)+1):
                 if feedback and not (route and route.get('plan')):
@@ -828,6 +829,8 @@ class Coordinator:
                 if repo.get('worker_image') and repo.get('worker_guidance'):
                     prompt += '\nOperator build instructions:\n' + repo['worker_guidance']
                 def dispatch_author(actual, config):
+                    if extended and extended['attempt'] == attempt:
+                        config = dict(config, worker_timeout=extended['seconds'])
                     return capacity.call(self, job_id, 'coding', actual,
                         lambda:run_worker({**config, 'worker_image': repo.get('worker_image') or config.get('worker_image')},
                             checkout, directory, prompt, 'author', actual,
@@ -840,6 +843,13 @@ class Coordinator:
                 try:
                     author,usage,seconds=retry(self.store,job_id,'author',str(attempt),implement,
                         directory/'author-evidence')
+                except incomplete.WorkerTimeout as error:
+                    extended = incomplete.extend_running(self, intake, self.store.get(job_id),
+                                                         getattr(error, 'stopped', False))
+                    if not extended:
+                        raise
+                    feedback += '\n' + incomplete.TIMEOUT_GUIDANCE
+                    continue
                 except json.JSONDecodeError:
                     # Raw output is retained by the runner; no author evidence is inferred.
                     author = {}

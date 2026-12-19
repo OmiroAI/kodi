@@ -36,6 +36,25 @@ class OwnerAlertTests(unittest.TestCase):
                 VALUES(?,?,'a','b','c','waiting',?)""",
                 (self.job,revision,json.dumps(dict(question='Which region?'))))
 
+    @patch('kodi.slack.conversation.ask')
+    def test_alert_followups_are_scoped_questions(self, ask):
+        from kodi import incomplete
+        self.c.store.update(self.job,attempt=1,error='timeout: private diagnostics')
+        incomplete.failures.record(self.c.store,self.job,'author','1',incomplete.WorkerTimeout())
+        self.g.tick()
+        self.assertIn('Coding attempt 1',self.client.chat_postMessage.call_args.kwargs['text'])
+        ask.return_value=('thread',dict(action='reply',reply='The coding limit expired.'))
+        self.reply("What's blocked exactly?")
+        prompt=json.loads(ask.call_args.args[4])
+        self.assertTrue(prompt['alert_read_only'])
+        self.assertEqual(prompt['linked'][0]['job']['id'],self.job)
+        self.assertIn('900 seconds',prompt['linked'][0]['job']['error'])
+        self.assertNotIn('private diagnostics',ask.call_args.args[4])
+        ask.return_value=('thread',dict(action='start',reply='done'))
+        self.reply('Can you analyse it and give me solution?')
+        self.assertEqual(ask.call_count,2)
+        self.assertEqual(self.c.store.get(self.job)['state'],'blocked')
+
     def test_missing_build_tool_without_private_diagnostics(self):
         self.c.store.evidence(self.job,'','delivery_rejected',dict(
             author_report='Java is unavailable on PATH, private path'))

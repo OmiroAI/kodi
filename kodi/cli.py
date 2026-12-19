@@ -58,6 +58,7 @@ def main():
     control.add_argument('--digest', default='')
     control.add_argument('--owner-reference', default='')
     control.add_argument('--self-repair-dependency', type=int)
+    control.add_argument('--diagnosis', default='', help='Non-secret diagnostic evidence for resume-incomplete')
     dashboard=sub.add_parser('dashboard', help='Serve the native Kodi operator dashboard')
     dashboard.add_argument('--host', default='127.0.0.1')
     dashboard.add_argument('--port', type=int, default=8810)
@@ -134,7 +135,7 @@ def main():
                 if args.action == 'inspect-incomplete':
                     print(json.dumps(incomplete.preview(coordinator,args.job)))
                 else:
-                    incomplete.resume(coordinator,args.job,args.digest,args.owner_reference)
+                    incomplete.resume(coordinator,args.job,args.digest,args.owner_reference,args.diagnosis)
             return
         if args.action != 'inspect':
             from .delivery_lock import acquire

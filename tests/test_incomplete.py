@@ -37,6 +37,51 @@ class ResumeTest(unittest.TestCase):
         self.file.write_text('partial')
         self.digest = incomplete.preview(c,1)['digest']
 
+    def timeout(self):
+        self.c.store.update(1,error='timeout: technical failure')
+        incomplete.failures.record(self.c.store,1,'author','1',incomplete.WorkerTimeout())
+
+    def test_owner_slack_recovery_preserves_attempt_and_rejects_replay(self):
+        from kodi.slack import Gateway
+        from unittest.mock import Mock
+        self.timeout()
+        policy = dict(team='T', bot='B', approver='U', owner_alerts=True,
+                      humans={'U':['demo']}, channels={}, read_apps=['app'])
+        client=Mock()
+        client.chat_postMessage.return_value=dict(channel='D1',ts='1')
+        gateway=Gateway(self.c.config, policy, client)
+        self.addCleanup(gateway.db.close)
+        gateway.tick()
+        event=dict(type='message', channel='D1', channel_type='im', user='U', ts='2',
+                   thread_ts='1', text='Can you unblock #1?', client_msg_id='id')
+        gateway.handle(dict(team_id='T',event=dict(event,app_id='app')), 'api')
+        self.assertEqual(self.c.store.get(1)['state'],'blocked')
+        gateway.handle(dict(team_id='T',event=event), 'owner')
+        self.assertIn('queued from the retained edits',client.chat_postMessage.call_args.kwargs['text'])
+        gateway.handle(dict(team_id='T',event=event), 'repeat')
+        self.assertEqual(self.c.store.get(1)['state'],'queued')
+        self.assertEqual(self.c.store.get(1)['attempt'],1)
+
+    def test_extension_requires_author_timeout(self):
+        self.c.store.update(1,error='timeout: technical failure')
+        with self.assertRaises(ValueError):
+            incomplete.preview(self.c,1)
+        self.timeout()
+        plan=incomplete.preview(self.c,1)
+        self.assertEqual(plan['extension'], dict(attempt=2,seconds=1800))
+        incomplete.resume(self.c,1,plan['digest'],'test','Compilation failed')
+        self.assertIn('Compilation failed',incomplete.continuation(Intake(self.c),self.c.store.get(1))['feedback'])
+        self.assertEqual(incomplete.continuation(Intake(self.c),self.c.store.get(1))['extension'],plan['extension'])
+        self.assertIsNone(incomplete.extension(self.c,self.c.store.get(1)))
+
+    def test_automatic_extension_requires_stopped_worker(self):
+        self.timeout()
+        self.c.store.update(1,state='coding')
+        job=self.c.store.get(1)
+        self.assertIsNone(incomplete.extend_running(self.c,Intake(self.c),job,False))
+        self.assertEqual(incomplete.extend_running(self.c,Intake(self.c),job,True)['seconds'],1800)
+        self.assertIsNone(incomplete.extend_running(self.c,Intake(self.c),job,True))
+
     def test_continue_once(self):
         incomplete.resume(self.c,1,self.digest,'toolchain restored')
         job = self.c.store.get(1)

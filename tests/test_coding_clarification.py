@@ -181,6 +181,10 @@ class CodingClarificationTests(unittest.TestCase):
     def test_incomplete_author_corrects_in_place_with_project_image(self):
         self.check_resumed(True)
 
+    def test_confirmed_timeout_gets_longer_attempt_and_normal_gates(self):
+        with patch('kodi.incomplete.fingerprint',return_value={}):
+            self.check_resumed('timeout')
+
     def check_resumed(self, retry):
         job=self.prepare();row=self.ask(job);current=self.answer(job,row)
         if retry:
@@ -196,6 +200,17 @@ class CodingClarificationTests(unittest.TestCase):
             if retry:
                 self.assertEqual(args[0]['worker_image'],'example:toolchain')
                 self.assertIn('Use offline build',args[3])
+                if retry == 'timeout':
+                    if len(calls)==1:
+                        from kodi.runner import WorkerTimeout
+                        from kodi.worker_lifecycle import worker_active
+                        worker_active.set(False)
+                        error=WorkerTimeout()
+                        error.stopped=True
+                        raise error
+                    self.assertEqual(args[0]['worker_timeout'],1800)
+                    self.assertIn('worker timed out',args[3])
+                    return author,{},0
                 if len(calls)==1:
                     return dict(author, delivery_status='incomplete',summary='Check tail position'),{},0
                 self.assertIn('Check tail position',args[3])
