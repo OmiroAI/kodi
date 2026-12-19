@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from kodi.conversation import exchange, FIELDS
-from kodi.slack import Gateway, admit, scope, coordinator
+from kodi.slack import Gateway, admit, scope, coordinator, validate_access
 from kodi.report import changes
 
 
@@ -89,8 +89,30 @@ class SlackTests(unittest.TestCase):
             with patch.dict(self.client.conversations_info.return_value['channel'], {flag: True}):
                 with self.assertRaises(PermissionError):
                     scope(self.client, self.p, 'C', 'U3')
-        self.p['chatgpt_home'] = 'operator'
+
+    def test_inference_login_does_not_set_slack_permissions(self):
+        self.p.update(chatgpt_home='dedicated', read_apps=['API'])
+        self.p['humans']['U4'] = ['demo']
+        validate_access(self.p)
+        self.e['user'] = 'U3'
         self.assertIsNone(admit(self.p, self.body, False))
+        self.live_channel()
+        validate_access(self.p)
+        self.assertEqual(admit(self.p, self.body, False), 'human')
+        self.assertEqual(scope(self.client, self.p, 'C', 'U3'), ['demo'])
+        self.e.update(channel='other')
+        self.assertIsNone(admit(self.p, self.body, False))
+        self.e.update(channel='C', user='U1', app_id='API')
+        self.assertEqual(admit(self.p, self.body, False), 'api')
+        with self.assertRaises(PermissionError):
+            self.g.apply(self.plan, {}, ['demo'], 'event', 'api', 'fix demo')
+        self.p['channels']['C']['members'] = ['U3']
+        with self.assertRaises(ValueError):
+            validate_access(self.p)
+        self.live_channel()
+        self.p['humans']['U2'] = ['demo']
+        with self.assertRaises(PermissionError):
+            validate_access(self.p)
 
     def test_no_ambient_or_forged_calls(self):
         for change in [dict(text='hi'),dict(user='U0'),dict(user='U3'),dict(bot_id='B'),
@@ -177,6 +199,8 @@ class SlackTests(unittest.TestCase):
 
     @patch('kodi.slack.conversation.ask')
     def test_peer_dispatch_bounded(self,ask):
+        self.p['chatgpt_home'] = 'dedicated'
+        validate_access(self.p)
         ask.return_value=('s',self.plan)
         self.client.users_info.return_value={'user':dict(is_bot=True,team_id='T',
             profile=dict(api_app_id='P',bot_id='B'))}

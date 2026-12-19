@@ -25,7 +25,7 @@ def digest(value):
 def live_membership(p, channel):
     rule = p['channels'].get(channel, {})
     return (not channel.startswith('D') and rule.get('membership') == 'live'
-            and 'members' not in rule and not p.get('chatgpt_home'))
+            and 'members' not in rule)
 
 
 def admit(p, body, active):
@@ -406,7 +406,16 @@ class Gateway:
                 print('Status pending',type(exc).__name__,flush=True)
 
 
+def validate_access(p):
+    for channel, rule in p['channels'].items():
+        if 'membership' in rule and not live_membership(p, channel):
+            raise ValueError('Use live membership on a channel without a static member list')
+    if p['approver'] in p.get('peers',{}) or set(p['humans']) & set(p.get('peers',{})):
+        raise PermissionError
+
+
 def serve(config,p):
+    validate_access(p)
     from slack_sdk import WebClient
     from slack_sdk.socket_mode import SocketModeClient
     from slack_sdk.socket_mode.response import SocketModeResponse
@@ -414,16 +423,9 @@ def serve(config,p):
     os.umask(0o077)
     lock = (Path(config['state_dir'])/'slack.lock').open('a')
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    for channel, rule in p['channels'].items():
-        if 'membership' in rule and not live_membership(p, channel):
-            raise ValueError('Live membership requires shared inference and no static member list')
-    if p.get('chatgpt_home') and (set(p['humans']) != {p['approver']} or p.get('peers') or p.get('read_apps')):
-        raise PermissionError('Use a dedicated shared inference backend for multiple senders')
     client = WebClient(token=os.environ['KODI_SLACK_BOT_TOKEN'],retry_handlers=[])
     me = client.auth_test()
     if (me['team_id'],me['user_id'])!=(p['team'],p['bot']):
-        raise PermissionError
-    if p['approver'] in p.get('peers',{}) or set(p['humans']) & set(p.get('peers',{})):
         raise PermissionError
     approver = client.users_info(user=p['approver'])['user']
     if (approver.get('is_bot',True) or approver.get('deleted') or approver.get('is_app_user')
