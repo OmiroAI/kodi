@@ -39,8 +39,9 @@ Install the slack extra and run
 Use Socket Mode with connections:write, interaction events, app_mention,
 message.im, message.channels and message.groups. Grant app_mentions:read,
 chat:write, users:read, files:read, im:history, channels:history, groups:history,
-channels:read and groups:read. Supply KODI_SLACK_BOT_TOKEN,
-KODI_SLACK_APP_TOKEN and KODI_CHAT_KEY through private service configuration.
+channels:read and groups:read. Supply KODI_SLACK_BOT_TOKEN and
+KODI_SLACK_APP_TOKEN through private service configuration.
+Set KODI_CHAT_KEY only for a keyed Responses endpoint.
 The official Python Slack SDK acknowledges events after recording admitted work.
 Keep Telegram enabled during transition. Set telegram.enabled and top-level
 telegram_notifications to false to turn off polling and automatic Telegram notifications.
@@ -54,8 +55,8 @@ Use only internal channels. Choose a membership policy per channel.
 - For a fixed audience, list the exact `members` including Kodi (up to 200).
   The sender must also be in `humans` or be an authorized peer.
 - To manage access in Slack, use `{"membership":"live","repos":["demo"]}`
-  under the approved channel ID instead of `members`. This requires shared
-  inference. Every current human workspace member in that channel can request
+  under the approved channel ID instead of `members`. Every current human
+  workspace member in that channel can request
   work for those repositories. Use a private channel when invitations control
   access. Members can see channel history and continue existing threads.
   Removing a member stops new requests and updates for their watches. It
@@ -64,8 +65,8 @@ Use only internal channels. Choose a membership policy per channel.
 Channel membership grants neither DM access nor approval rights. The mapped
 Slack approver still needs repository authorization. Other authorized reviewers
 approve directly on GitHub under the repository's existing rules.
- Native bot admission requires
-an explicit mention, a matching identity tuple and a verified Slack profile.
+
+Native bot admission requires an explicit mention, a matching identity tuple and a verified Slack profile.
 Allow at most two peer turns before a human intervenes.
 
 Set image to a trusted pinned image with Codex App Server on PATH. Set network
@@ -111,14 +112,17 @@ admission. It does not use a live model, production ledger or Slack tokens.
 KODI_OFFLINE_IMAGE=your-local-image python3 -m unittest discover -s tests -p test_slack.py -k offline
 ```
 
-### Dedicated subscription check (operator-only lab)
+### Dedicated Codex sign-in
 
 Set chatgpt_home to a separately provisioned Codex login directory and
 egress_socket to the worker image's restricted CONNECT socket. Omit
 responses_url and responses_socket. The image must support device login and
-the proxy entrypoint. Use a private, operator-only environment. Keep this
-login separate from all other Codex clients. No API key is passed. A missing
-or incompatible account stops the turn before thread creation. Session files
-are mounted per thread. Shell tools are disabled for this authentication pilot.
-Do not enable shared workspace use until account access, tool isolation and
-repository inspection have been separately verified.
+the proxy entrypoint. Keep this login separate from other Codex clients.
+No API key is passed. A missing or incompatible account stops the turn
+before thread creation. Session files are mounted per thread. Shell tools
+are disabled in this mode.
+
+Slack admission is independent of the inference login. The same channel,
+DM, peer and approval rules apply across backends. All admitted turns use
+the configured account's quota. Check that the account permits the intended
+use before enabling a channel. Test with synthetic data first.
