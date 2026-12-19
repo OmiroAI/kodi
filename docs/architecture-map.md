@@ -1,9 +1,12 @@
 # Kodi architecture map
 
-The Python coordinator reads operator policy and persists jobs, claims, evidence and usage in SQLite. Workers receive a scoped checkout. Host-side code owns GitHub publication and the protected merge path. The [stack diagram](../README.md) shows how a candidate moves between these boundaries.
+[Kodi Agent](slack.md) handles Slack conversations and delegates engineering work to Kodi Engine. Telegram connects directly to the same native ticket board.
+
+Kodi Engine’s Python coordinator reads operator policy and persists jobs, claims, evidence and usage in SQLite. Workers receive a scoped checkout. Host-side code owns GitHub publication and the protected merge path. The [stack diagram](../README.md) shows how a candidate moves between these boundaries.
 
 | Workflow | Owning code | Focused tests | Guide |
 | --- | --- | --- | --- |
+| Slack conversations and reporting | [Gateway](../kodi/slack.py), [Codex client](../kodi/conversation.py), [diff report](../kodi/report.py) | [Synthetic events](../tests/test_slack.py) | [Slack](slack.md) |
 | Native board, job controls and tracking | [Dashboard](../kodi/dashboard.py), [dashboard UI](../kodi/dashboard_static/app.js), [description renderer](../kodi/dashboard_static/description.js), [native storage](../kodi/native_board.py), [controls](../kodi/ticket_control.py) | [Dashboard](../tests/test_native_dashboard.py), [description rendering](../tests/test_dashboard_markdown.py), [discard](../tests/test_ticket_discard.py), [tracking](../tests/test_background_tracking.py) | [Native dashboard](native-dashboard.md), [tracking sync](tracking-sync.md) |
 | Telegram tickets, voice drafts and approvals | [Bot](../kodi/telegram_control.py), [Whisper client](../kodi/whisper.py), [owner reviews](../kodi/owner_review.py) | [Telegram control](../tests/test_telegram_control.py), [clarification replies](../tests/test_clarification_telegram.py) | [Telegram](telegram-control.md), [ticket clarification](ticket-clarification.md) |
 | Repository onboarding and external PR intake | [Workspace](../kodi/workspace.py), [submission](../kodi/submission.py), [PR intake](../kodi/pr_intake.py) | [Workspace](../tests/test_workspace.py), [submission](../tests/test_submission.py), [PR intake](../tests/test_pr_intake.py) | [Shared development workspace](shared-workspace.md) |

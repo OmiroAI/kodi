@@ -1,4 +1,4 @@
-"""An explicit human Telegram action may use the owner's host GitHub login.
+"""An explicit human action may use the owner's host GitHub login.
 
 This identity is never a publisher, model credential, or worker mount.
 """
@@ -25,5 +25,5 @@ def approve(repo,number,sha,login,action):
         raise RuntimeError('The host GitHub login does not match the configured human approver')
     return json.loads(owner_gh('api','--method','POST',f'repos/{repo}/pulls/{number}/reviews',
         '--input','-',stdin=json.dumps({'event':'APPROVE','commit_id':sha,
-            'body':'Human approval submitted through the authorized Kodi Telegram interface.\n\n'
+            'body':'Human approval submitted through the authorized Kodi review interface.\n\n'
                    'Exact commit: '+sha+'\nAction: '+action})))

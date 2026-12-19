@@ -43,15 +43,6 @@ def authenticated():
         return False
 
 
-def issues(repo):
-    return json.loads(gh('issue','list','--repo',repo,'--label','kodi:ready','--state','open',
-                         '--limit','100','--json','number,title,body,url'))
-
-
-def create_issue(repo, title, body):
-    return gh('issue','create','--repo',repo,'--title',title,'--body-file','-',stdin=body)
-
-
 def publish(repo, checkout, branch, title, body):
     # gh's credential helper is host-only. It is never copied into workers.
     subprocess.run(['git','-c','credential.helper=!gh auth git-credential',

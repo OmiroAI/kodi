@@ -1,0 +1,110 @@
+# Talking to Kodi in Slack
+
+Kodi investigates approved source exports and delegates engineering work to
+Kodi Engine. The existing coordinator runs independently when chat is offline.
+Use the native board. GitHub Issues intake and automatic issue creation are
+removed. Existing jobs retain their identities. Reconcile pending legacy
+submissions before switching versions.
+
+## Conversations
+
+Mention the bot in a permitted channel or start a direct conversation.
+Reply in the original thread for follow-ups. Unmentioned replies expire
+after 24 hours of inactivity. Mention Kodi again to resume that thread.
+A new root starts a new session. Use `status TICKET_ID` to watch the same
+work elsewhere without transferring chat history. Use the board UUID.
+That lookup does not call a model. Routine status changes edit one message.
+The gateway posts questions, blockers, completion and review separately.
+Only linked tasks have Slack notifications.
+
+Ask an open question to investigate. Start an execution instruction with
+“fix”, “implement”, “start”, “execute” or “build”. Use “create” or “draft”
+for Backlog. Include the exact repository key when multiple projects are
+available. Name an existing ticket ID when starting, pausing, resuming or
+prioritizing outside its thread. Answer the latest clarification in the
+linked thread. Keep change requests on GitHub. Use the Approve button only
+after inspecting the candidate and manual tests. Cards expire after 24 hours.
+A message saying approve has no authority. Verify any uncertain result on
+GitHub before retrying. Done does not prove deployment.
+
+Inputs can include up to four Slack-hosted PNG, JPEG, Markdown or plain-text
+files of at most 5 MB each. File contents can reach the approved inference
+provider. Only summarized requirements reach coding workers. Never include
+secrets. Repository documentation remains the durable technical reference.
+
+## Optional gateway
+
+Install the slack extra and run
+`python -m kodi.slack ENGINE_CONFIG.json SLACK_POLICY.json` as the operator.
+Use Socket Mode with connections:write, interaction events, app_mention,
+message.im, message.channels and message.groups. Grant app_mentions:read,
+chat:write, users:read, files:read, im:history, channels:history, groups:history,
+channels:read and groups:read. Supply KODI_SLACK_BOT_TOKEN,
+KODI_SLACK_APP_TOKEN and KODI_CHAT_KEY through private service configuration.
+The official Python Slack SDK acknowledges events after recording admitted work.
+Keep Telegram enabled during transition. Set telegram.enabled and top-level
+telegram_notifications to false to turn off polling and automatic Telegram notifications.
+
+The separate policy contains team, app, bot and approver Slack IDs, github_approver,
+humans mapping user IDs to DM repository lists, channels mapping IDs to exact
+members and repos arrays, and peers mapping user IDs to bot, app and channels.
+Use empty read_apps unless specific API-authored read-only requests are approved.
+Authorize every member for all material in the channel's repository set.
+Use only internal channels with at most 200 members. Native bot admission requires
+an explicit mention, a matching identity tuple and a verified Slack profile.
+Allow at most two peer turns before a human intervenes.
+
+Set image to a trusted pinned image with Codex App Server on PATH. Set network
+to a dedicated proxy-only network, model and responses_url to the approved
+Responses endpoint, session_home to a private directory, and snapshots to a
+map of repository keys to reviewed, read-only source export directories.
+Use a narrowly scoped inference credential. Exclude credentials, private
+runtime state, repository metadata and unsafe links from snapshots. Refresh
+them after merges. Do not expose local-only repositories to chat. Optional
+status_export uses path and repos to atomically publish selected ticket metadata
+for a read-only consumer. Protect titles and links as private material.
+
+## Failure and recovery
+
+One gateway owns the Slack lock. Turns are serialized and bounded to four
+minutes. The separate slack.sqlite journal tracks event identities, session
+pointers, watches and one-use review actions. Pending events resume on restart.
+Inspect uncertain events and sending receipts against their target before
+retrying. Never automatically repeat an ambiguous write. If permissions change,
+stop the gateway, review subscriptions and revoke obsolete access before restart.
+Keep the state directory private. Stop the gateway independently to roll back.
+Reverting Engine intake also restores legacy issue behavior.
+
+Run `python3 -m unittest discover -s tests -p test_slack.py` with synthetic
+events first. Test membership changes, head changes, restarts and delayed
+delivery in a dedicated lab before admitting project data.
+
+### Offline model transport and smoke test
+
+For a dedicated local Responses API bridge, set responses_socket to its
+absolute Unix socket path. This selects loopback forwarding inside a
+network-disabled container. The bridge must implement /v1/responses and
+enforce model access. Do not mount an administrative or general proxy socket.
+No KODI_CHAT_KEY, network or responses_url setting is used in this mode.
+The pinned local image must include socat and Codex App Server.
+
+Run the following from the source root with an approved local worker image.
+The test starts two temporary containers, uses a synthetic Responses server
+and simulated Slack events, and checks thread resumption and native queue
+admission. It does not use a live model, production ledger or Slack tokens.
+
+```sh
+KODI_OFFLINE_IMAGE=your-local-image python3 -m unittest discover -s tests -p test_slack.py -k offline
+```
+
+### Dedicated subscription check (operator-only lab)
+
+Set chatgpt_home to a separately provisioned Codex login directory and
+egress_socket to the worker image's restricted CONNECT socket. Omit
+responses_url and responses_socket. The image must support device login and
+the proxy entrypoint. Use a private, operator-only environment. Keep this
+login separate from all other Codex clients. No API key is passed. A missing
+or incompatible account stops the turn before thread creation. Session files
+are mounted per thread. Shell tools are disabled for this authentication pilot.
+Do not enable shared workspace use until account access, tool isolation and
+repository inspection have been separately verified.

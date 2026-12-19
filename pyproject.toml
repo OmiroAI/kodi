@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "omiro-dev-system"
 version = "0.1.0"
-description = "Sandboxed issue-to-PR coordination with independent QA and human approval"
+description = "Sandboxed ticket-to-PR coordination with independent QA and human approval"
 requires-python = ">=3.11"
 dependencies = []
 
@@ -17,3 +17,6 @@ include = ["kodi*"]
 
 [tool.setuptools.package-data]
 kodi = ["skills/tdd/SKILL.md", "skills/tdd/LICENSE", "skills/tdd/agents/openai.yaml"]
+
+[project.optional-dependencies]
+slack = ["slack-sdk==3.53.0"]

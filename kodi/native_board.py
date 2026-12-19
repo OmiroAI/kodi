@@ -47,14 +47,15 @@ class NativeBoard:
         if not isinstance(description, str) or not description.strip() or len(description) > 64000:
             raise ValueError('Description must contain 1–64000 characters')
 
-    def create(self, settings, title, description, external_id, repository_id=None):
+    def create(self, settings, title, description, external_id, repository_id=None, *, ready=False):
         self.validate(title, description)
         task = {'id': str(uuid.uuid4()), 'title': title.strip()[:60], 'description': description,
                 'external_id': external_id, 'workflow_id': settings['workflow'],
-                'workspace_id': settings['workspace'], 'workflow_step_id': settings['steps']['Backlog'],
+                'workspace_id': settings['workspace'], 'workflow_step_id': settings['steps']['Ready' if ready else 'Backlog'],
                 'repositories': [{'repository_id': repository_id}] if repository_id else [],
                 'start_agent': False, 'prepare_session': False, 'autopilot': False}
         with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
             if external_id:
                 existing = db.execute('SELECT data FROM dashboard_tasks WHERE external_id=?', (external_id,)).fetchone()
                 if existing:

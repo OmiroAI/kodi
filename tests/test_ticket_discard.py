@@ -123,7 +123,7 @@ class TicketDiscardTests(unittest.TestCase):
         task = self.draft()
         self.c.board.move(self.config['board'], task['id'], 'Ready')
         self.action(task, 'discard')
-        with patch('kodi.coordinator.github.authenticated', return_value=True), patch('kodi.coordinator.github.issues', return_value=[]), patch('kodi.coordinator.github.create_issue') as create:
+        with patch('kodi.github.gh') as create:
             self.c.sync()
             create.assert_not_called()
         self.assertIsNone(self.c.store.db.execute('SELECT * FROM jobs WHERE board_id=?', (task['id'],)).fetchone())

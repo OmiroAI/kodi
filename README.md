@@ -10,6 +10,8 @@ You choose the models, define your QA environment, decide how much of the develo
 
 Kodi brings structured engineering practices to agentic software development without locking you into a particular coding agent, technology stack or development workflow.
 
+[Connect Kodi to Slack](docs/slack.md) for thread-based investigation, native tickets, progress and human review.
+
 ## Try the board
 
 From a checkout with Python 3.11 or newer, run the dashboard demo:
@@ -34,13 +36,13 @@ The privacy setting governs model access. Git hosting, the board and offline QA 
 
 ## From request to merge
 
-![GitHub, the native dashboard and optional Telegram feed Kodi’s Python coordinator and SQLite ledger. An issue goes to a Docker coding worker. An existing PR enters at offline QA. Independent source review, GitHub checks and human approval gate the protected merge.](docs/kodi-stack.svg)
+![GitHub, the native dashboard and Telegram and Slack feed Kodi Engine. Kodi Agent handles Slack conversations. A ticket goes to a Docker coding worker. An existing PR enters at offline QA. Independent source review, GitHub checks and human approval gate the protected merge.](docs/kodi-stack.svg)
 
-**Start on the board** by choosing a repository for your card. Moving a new card to **Ready** creates a GitHub issue before coding begins. If your team already tracks work in GitHub Issues, label an issue `kodi:ready` and Kodi brings it onto the board. Its GitHub App publishes the candidate pull request. After human approval, Kodi can request a protected merge for repositories where you’ve enabled it.
+**Start on the board** by choosing a repository for your card. Moving a new card to **Ready** submits work directly to Kodi Engine. Its GitHub App publishes the candidate pull request. After human approval, Kodi can request a protected merge for repositories where you’ve enabled it.
 
 **Bring your own changes** by [submitting an existing pull request](docs/shared-workspace.md#submit-an-existing-pr) for QA and independent review.
 
-**Start from your phone** by sending the Telegram bot a message like “Make search ignore capitalization,” or by recording a voice note. Read the draft, choose its repository and tap **Create ticket** to file the issue and queue it. If Kodi needs a detail, reply to its question in the same chat.
+**Start from your phone** by sending the Telegram bot a message like “Make search ignore capitalization,” or by recording a voice note. Read the draft, choose its repository and tap **Create ticket** to queue the native ticket. If Kodi needs a detail, reply to its question in the same chat.
 
 When you’re ready to review, send `/prs`. Open the linked change, try the suggested manual checks and tap **Approve** when you’re satisfied with that commit. [Telegram setup and commands](docs/telegram-control.md)
 

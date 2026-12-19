@@ -190,11 +190,10 @@ Select the repository on the native dashboard before moving its draft to
 Ready. The native board builds repository selections from the operator catalog.
 Missing, unknown or ambiguous selections are blocked. Integrations can still use
 an explicit `Repo: <catalog-key>` description line, which takes precedence over
-the dashboard selection. Only configured, enabled repositories can dispatch. GitHub issues labeled
-`kodi:ready` are already scoped to their own repository. Requirements should
+the dashboard selection. Only configured, enabled repositories can dispatch. Requirements should
 include observable acceptance criteria and manual reproduction instructions.
 
-External assistants may create issues and request dispatch through this approved
+External assistants may create native drafts and request dispatch through this approved
 queue. They receive no Docker, publisher, notification or production authority.
 Do not import their private memory or operational transcripts into worker prompts.
 

@@ -31,9 +31,7 @@ class ClarificationTests(unittest.TestCase):
                                  'description': 'Fix search.', 'question': 'What search behavior is wrong?'}
 
     def sync(self):
-        with patch('kodi.github.authenticated', return_value=True), \
-                patch('kodi.github.issues', return_value=[]), \
-                patch('kodi.github.create_issue', return_value='https://github.com/example/project/issues/1'):
+        with patch('kodi.github.gh') as create:
             self.c.sync()
         return self.c.store.db.execute('SELECT * FROM jobs').fetchone()
 
@@ -195,17 +193,6 @@ class ClarificationTests(unittest.TestCase):
         self.assertIn('KanDev',self.c.store.get(job['id'])['error'])
         self.assertEqual(api.send.call_count,1)
         self.assertEqual(self.run.call_count,1)
-
-    def test_selected_repository_is_attached_to_issue_mirror_when_configured(self):
-        self.config['board']['repository_ids']={'project':'native-repo'}
-        self.c.board.tasks.return_value=[]
-        self.c.board.create.return_value={'id':'mirror-1'}
-        with patch('kodi.github.authenticated',return_value=True),patch('kodi.github.issues',return_value=[{
-                'url':'https://github.com/example/project/issues/1','title':'Search','body':'Fix search'}]):
-            self.c.sync()
-        self.c.board.create.assert_called_once_with(self.config['board'],'Search',
-            'Repo: project\n\nFix search\n\nGitHub issue: https://github.com/example/project/issues/1',
-            'https://github.com/example/project/issues/1',repository_id='native-repo')
 
     def test_edit_during_model_is_preserved_and_rechecked_before_coding(self):
         self.c.board.request.return_value={**self.task,'description':'Repo: project\n\nSearch should ignore case'}

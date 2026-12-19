@@ -1,0 +1,457 @@
+"""Opt-in Kodi Slack gateway. Run with python -m kodi.slack ENGINE POLICY."""
+import hashlib
+import html
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+import sys
+import tempfile
+import time
+import urllib.request
+
+from . import conversation, owner_review
+from .clarification import Intake
+from .dashboard import Dashboard, coordinator
+from .delivery_lock import acquire
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value,sort_keys=True).encode()).hexdigest()
+
+
+def admit(p, body, active):
+    e = body.get('event',{})
+    user, channel = e.get('user'), e.get('channel')
+    if (body.get('team_id') != p['team'] or body.get('is_ext_shared_channel')
+            or e.get('team',p['team']) != p['team'] or user == p['bot']
+            or e.get('type') not in ('app_mention','message') or e.get('edited')
+            or e.get('hidden') or e.get('subtype') not in (None,'file_share','bot_message')
+            or not user or not channel or not e.get('ts')):
+        return
+    mention = '<@'+p['bot']+'>' in e.get('text','')
+    actor = p.get('peers',{}).get(user)
+    if actor:
+        if not actor.get('bot') or not actor.get('app'):
+            return
+        if not (mention and channel in actor['channels'] and e.get('bot_id') == actor['bot']
+                and e.get('app_id') == actor['app'] and not e.get('files')):
+            return
+        return 'agent'
+    if user not in p['humans'] or e.get('bot_id') or e.get('bot_profile') or e.get('subtype')=='bot_message':
+        return
+    if channel.startswith('D') and e.get('channel_type') == 'im':
+        pass
+    elif channel not in p['channels'] or not (mention or (active and e.get('thread_ts'))):
+        return
+    if e.get('app_id') or not e.get('client_msg_id'):
+        return 'api' if e.get('app_id') in p.get('read_apps',[]) else None
+    return 'human'
+
+
+def scope(client,p,channel,user):
+    if channel.startswith('D') and user in p['humans']:
+        return p['humans'][user]
+    rule = p['channels'][channel]
+    info = client.conversations_info(channel=channel)['channel']
+    if not info.get('is_member') or info.get('is_shared') or info.get('is_archived'):
+        raise PermissionError
+    members = client.conversations_members(channel=channel,limit=200)
+    if members.get('response_metadata',{}).get('next_cursor') or set(members['members']) != set(rule['members']):
+        raise PermissionError
+    if user not in rule['members']:
+        raise PermissionError
+    return rule['repos']
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args):
+        return None
+
+
+def attachments(client, files, root):
+    if len(files)>4:
+        raise ValueError('Too many files')
+    images = []
+    types = {'image/png':'png','image/jpeg':'jpg','text/plain':'txt','text/markdown':'md'}
+    for n, ref in enumerate(files):
+        f = client.files_info(file=ref['id'])['file']
+        url = f['url_private_download']
+        if f.get('is_external') or not url.startswith('https://files.slack.com/'):
+            raise ValueError('Unsupported file host')
+        suffix = types[f['mimetype']]
+        request = urllib.request.Request(url,headers={'Authorization':'Bearer '+client.token})
+        with urllib.request.build_opener(NoRedirect).open(request,timeout=15) as response:
+            data = response.read(5000001)
+        if len(data)>5000000:
+            raise ValueError('File too large')
+        path = root/f'{n}.{suffix}'
+        path.write_bytes(data)
+        if suffix in ('png','jpg'):
+            images.append('/inputs/'+path.name)
+    return images
+
+
+class Gateway:
+    def __init__(self, config, policy, client):
+        self.p, self.client = policy, client
+        self.config = dict(config,slack=True)
+        self.dashboard = Dashboard(self.config)
+        self.db = sqlite3.connect(Path(config['state_dir'])/'slack.sqlite',isolation_level=None)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript('''
+        CREATE TABLE IF NOT EXISTS peer_events(channel TEXT, seen REAL);
+        CREATE TABLE IF NOT EXISTS cooldown(channel TEXT PRIMARY KEY, until_time REAL);
+        CREATE TABLE IF NOT EXISTS inbox(id TEXT PRIMARY KEY, payload TEXT, state TEXT);
+        CREATE TABLE IF NOT EXISTS sessions(k TEXT PRIMARY KEY, thread TEXT, expires REAL, hops INTEGER);
+        CREATE TABLE IF NOT EXISTS watches(k TEXT, ticket TEXT, actor TEXT, ts TEXT, last TEXT,
+          PRIMARY KEY(k,ticket));
+        CREATE TABLE IF NOT EXISTS actions(id TEXT PRIMARY KEY,k TEXT,job INTEGER,sha TEXT,
+          base TEXT,url TEXT,expires REAL,used INTEGER DEFAULT 0);
+        ''')
+
+    def post(self,k,text,ts=None,buttons=None):
+        channel,root = json.loads(k)
+        args = dict(channel=channel,text=html.escape(text[:3500],quote=False),mrkdwn=False)
+        if buttons:
+            args['blocks']=[dict(type='section',text=dict(type='plain_text',text=text[:2950])),
+                            dict(type='actions',elements=buttons)]
+        if ts:
+            return self.client.chat_update(ts=ts,**args)['ts']
+        return self.client.chat_postMessage(thread_ts=root,unfurl_links=False,unfurl_media=False,**args)['ts']
+
+    def tasks(self,repos):
+        tasks = {}
+        for t in self.dashboard.state()['tasks']:
+            if t['repo'] in repos:
+                tasks[t['id']] = t
+        return tasks
+
+    def question(self,t):
+        if t['stage']=='Needs input' and t['job']:
+            with coordinator(self.config) as c:
+                row = Intake(c).latest(t['job']['id'])
+                if row and row['state']=='waiting':
+                    return dict(revision=row['revision'],question=json.loads(row['result'])['question'])
+
+    def apply(self,plan,tasks,repos,origin,role,text):
+        action = plan['action']
+        if action=='reply':
+            return None
+        t = tasks.get(plan['ticket'])
+        if action=='status' and t:
+            return t['id']
+        if role=='api':
+            raise PermissionError
+        if action=='answer' and not t:
+            raise ValueError('Reference a pending question')
+        # A model cannot turn a research prompt into a dashboard mutation.
+        verbs = {'start':'implement|fix|start|execute|build|ship','draft':'create|draft|file',
+                 'prioritize':'prioritize','pause':'pause','resume':'resume'}
+        if action in verbs and not re.match(r'^(?:please\s+)?(?:'+verbs[action]+r')\b',text,re.I):
+            raise ValueError('Explicit instruction required')
+        if action in ('draft','start') and not plan['ticket']:
+            repo = plan['repo']
+            if len(repos)>1 and not re.search(r'(?<![\w-])'+re.escape(repo)+r'(?![\w-])',text,re.I):
+                raise ValueError('Name the repository explicitly')
+            if repo not in repos or self.config['repos'][repo].get('enabled',True) is not True:
+                raise PermissionError
+            title = plan['title'].strip()
+            if not 1 <= len(title) <= 60:
+                raise ValueError
+            for old in tasks.values():
+                if old['repo']==repo and old['title'].casefold()==title.casefold():
+                    return old['id']
+            desc = self.dashboard.requirements(self.config,repo,plan['requirements'])
+            with coordinator(self.config) as c:
+                settings = c.config['board']
+                task = c.board.create(settings,title,desc,'slack:'+origin,
+                    settings.get('repository_ids',{}).get(repo),ready=action=='start')
+                return task['id']
+        if not t or plan['repo']!=t['repo']:
+            raise ValueError
+        if action in ('start','pause','resume','prioritize') and not t.get('linked') and t['id'] not in text:
+            raise ValueError('Reference the ticket explicitly')
+        if action=='start' and t['stage']=='Backlog':
+            self.dashboard.mutate('/api/tasks/'+t['id']+'/stage',{'stage':'Ready'})
+        elif action in ('pause','resume','prioritize') and t['job']:
+            jid = t['job']['id']
+            self.dashboard.mutate(f'/api/jobs/{jid}/control',dict(action=action,
+                digest=self.dashboard.detail(jid)['control']['digest']))
+        elif action=='answer' and (t.get('linked') or t['id'] in text) and t.get('question') and str(t['question']['revision'])==plan['revision']:
+            with coordinator(self.config) as c, acquire(self.config['state_dir'],'Slack clarification'):
+                if not Intake(c).answer(t['job']['id'],int(plan['revision']),text,'slack:'+origin):
+                    raise ValueError
+        elif action not in ('start','draft'):
+            raise ValueError
+        return t['id']
+
+    def handle(self,body,origin):
+        e = body['event']
+        channel,user = e['channel'],e['user']
+        k = json.dumps([channel,e.get('thread_ts') or e['ts']])
+        session = self.db.execute('SELECT * FROM sessions WHERE k=?',(k,)).fetchone()
+        role = admit(self.p,body,session and session['expires']>time.time())
+        if not role:
+            return
+        hops = session['hops'] if session and role=='api' else 0
+        if role=='agent':
+            now = time.time()
+            self.db.execute('DELETE FROM peer_events WHERE seen<?',(now-300,))
+            if self.db.execute('SELECT 1 FROM cooldown WHERE channel=? AND until_time>?',(channel,now)).fetchone():
+                return
+            if self.db.execute('SELECT count(*) FROM peer_events WHERE channel=?',(channel,)).fetchone()[0]>=20:
+                self.db.execute('REPLACE INTO cooldown VALUES(?,?)',(channel,now+600))
+                return
+            self.db.execute('INSERT INTO peer_events VALUES(?,?)',(channel,now))
+            actor = self.p['peers'][user]
+            profile = self.client.users_info(user=user)['user']
+            if (profile.get('deleted') or not profile.get('is_bot') or profile['team_id']!=self.p['team']
+                    or profile['profile']['api_app_id']!=actor['app'] or profile['profile']['bot_id']!=actor['bot']):
+                return
+            hops = (session['hops'] if session else 0)+1
+            if hops>2:
+                return
+        repos = scope(self.client,self.p,channel,user)
+        if any(not re.fullmatch('[A-Za-z0-9_-]+',r) or self.config['repos'][r].get('superprivate') for r in repos):
+            raise PermissionError
+        audience = self.p['channels'].get(channel,{'dm':user})
+        isolation = digest([self.p['team'],k,repos,audience])
+        tasks = self.tasks(repos)
+        text = e.get('text','').replace('<@'+self.p['bot']+'>','').strip()
+        if re.match(r'^<@[^>]+>',text) or text.casefold() in {'thanks','thanks!','ok','thank you','👍'}:
+            return
+        if not text and not e.get('files'):
+            return
+        if role=='agent' and not e.get('text','').strip().startswith('<@'+self.p['bot']+'>'):
+            return
+        if re.fullmatch(r'(?i)status [a-z0-9-]+',text):
+            task = tasks.get(text.split()[1])
+            if task:
+                self.db.execute('INSERT OR IGNORE INTO watches VALUES(?,?,?,NULL,NULL)',(k,task['id'],user))
+                self.post(k,task['title']+' · '+task['stage']+' · '+str((task['job'] or {}).get('pr_url') or task['id']))
+            else:
+                self.post(k,'No matching ticket in this scope.')
+            return
+        links = [r[0] for r in self.db.execute('SELECT ticket FROM watches WHERE k=?',(k,)) if r[0] in tasks]
+        for t in tasks.values():
+            t['linked'] = t['id'] in links
+            t['question']=self.question(t)
+        index = [{a:t[a] for a in ('id','repo','title','stage')} for t in tasks.values()]
+        details = [t for t in tasks.values() if t['id'] in links or t['id'] in text]
+        prompt = json.dumps(dict(actor=role,projects=repos,tickets=index,linked=details,
+                                 attachments='/inputs',request=text))
+        with tempfile.TemporaryDirectory() as folder:
+            images = attachments(self.client,e.get('files',[]),Path(folder))
+            resume = None
+            if session and session['thread'].startswith(isolation+':'):
+                resume = session['thread'].split(':',1)[1]
+            thread, plan = conversation.ask(self.p,repos,isolation,resume,prompt,folder,images)
+        if scope(self.client,self.p,channel,user)!=repos:
+            raise PermissionError
+        self.db.execute('REPLACE INTO sessions VALUES(?,?,?,?)',(k,isolation+':'+thread,time.time()+86400,hops))
+        ticket = self.apply(plan,tasks,repos,origin,role,text)
+        if ticket:
+            self.db.execute('INSERT OR IGNORE INTO watches VALUES(?,?,?,NULL,NULL)',(k,ticket,user))
+        suffix = ''
+        if ticket:
+            observed = self.tasks(repos)[ticket]
+            suffix = '\nTracking '+ticket+' · '+observed['stage']
+        self.post(k,plan['reply'][:3100]+suffix)
+
+    def approve(self,body):
+        user = body['user']['id']
+        if (user!=self.p['approver'] or user not in self.p['humans']
+                or body['team']['id']!=self.p['team'] or body['api_app_id']!=self.p['app']
+                or body['actions'][0]['action_id']!='kodi_approve'):
+            raise PermissionError
+        token = body['actions'][0]['value']
+        item = self.db.execute('SELECT * FROM actions WHERE id=? AND used=0 AND expires>?',
+                               (token,time.time())).fetchone()
+        if not item:
+            raise PermissionError
+        k = item['k']
+        channel,root = json.loads(k)
+        if channel!=body['channel']['id'] or body['message'].get('thread_ts')!=root:
+            raise PermissionError
+        login = self.p['github_approver']
+        with coordinator(self.config) as c, acquire(self.config['state_dir'],'Slack approval'):
+            job = c.store.get(item['job'])
+            repo = self.config['repos'][job['repo']]
+            if (job['repo'] not in scope(self.client,self.p,channel,user)
+                    or not repo.get('enabled',True) or job['state']!='human_review'
+                    or job['commit_sha']!=item['sha'] or job['pr_url']!=item['url']
+                    or login not in repo.get('reviewers',self.config.get('reviewers',[]))
+                    or c.approval_candidate(job)!=(item['base'],False)):
+                raise PermissionError
+            number = int(item['url'].rsplit('/',1)[1])
+            if item['url']!='https://github.com/'+repo['github_repo']+'/pull/'+str(number):
+                raise PermissionError
+            if not self.db.execute('UPDATE actions SET used=1 WHERE id=? AND used=0',(token,)).rowcount:
+                raise PermissionError
+            review = owner_review.approve(repo['github_repo'],number,item['sha'],login,'slack-'+digest(token))
+            if (review.get('state')!='APPROVED' or review.get('commit_id')!=item['sha']
+                    or review.get('user',{}).get('login')!=login
+                    or c.approval_candidate(job)!=(item['base'],True)):
+                raise RuntimeError('Verify approval on GitHub')
+        self.db.execute('UPDATE actions SET used=2 WHERE id=?',(token,))
+        self.post(k,'Verified GitHub approval for '+item['sha'])
+
+    def report(self,w,t):
+        job = t['job'] or {}
+        question = self.question(t)
+        fingerprint = digest([t['stage'],job.get('state'),job.get('commit_sha'),job.get('attempt'),
+                              job.get('pr_url'),t['wait_reason'],question])
+        if fingerprint==w['last']:
+            if job.get('state')!='human_review':
+                return
+            active = self.db.execute('SELECT 1 FROM actions WHERE k=? AND job=? AND sha=? AND (expires>? OR used>0)',
+                (w['k'],job['id'],job['commit_sha'],time.time())).fetchone()
+            if active:
+                return
+        k = w['k']
+        channel,_ = json.loads(k)
+        if w['actor'] in self.p.get('peers',{}):
+            if channel not in self.p['peers'][w['actor']]['channels']:
+                return
+        elif w['actor'] not in self.p['humans']:
+            return
+        if t['repo'] not in scope(self.client,self.p,channel,w['actor']):
+            return
+        text = f"{t['repo']} · {t['title']} · {t['stage']}\n{t['id']}"
+        if job:
+            text += f"\n{job['state']} · attempt {job['attempt']} "+(job['pr_url'] or '')
+        buttons = None
+        notice = None
+        if question:
+            notice = question['question']
+        elif t['stage']=='Blocked':
+            notice = 'Blocked. Check the dashboard for diagnostics.'
+        elif t['stage']=='Done':
+            notice = text+'\nDeployment has not been independently verified here.'
+        elif job.get('state')=='human_review':
+            with coordinator(self.config) as c, acquire(self.config['state_dir'],'Slack review card'):
+                current = c.store.get(job['id'])
+                if current['state']!='human_review' or current['commit_sha']!=job['commit_sha']:
+                    return
+                base,approved = c.approval_candidate(current)
+                if not approved:
+                    token = secrets.token_urlsafe(24)
+                    self.db.execute('INSERT INTO actions VALUES(?,?,?,?,?,?,?,0)',
+                        (token,k,job['id'],job['commit_sha'],base,current['pr_url'],time.time()+86400))
+                    notice = c.ready_text(current)
+                    buttons = [dict(type='button',text=dict(type='plain_text',text='Approve'),
+                                    action_id='kodi_approve',value=token),
+                               dict(type='button',text=dict(type='plain_text',text='View PR'),
+                                    action_id='view_pr',url=current['pr_url'])]
+        ts = self.post(k,text,w['ts'])
+        self.db.execute('UPDATE watches SET ts=? WHERE k=? AND ticket=?',(ts,k,t['id']))
+        if notice:
+            receipt = digest([k,t['id'],fingerprint,token if buttons else ''])
+            if self.db.execute("INSERT OR IGNORE INTO inbox VALUES(?,NULL,'sending')",(receipt,)).rowcount:
+                self.post(k,notice,buttons=buttons)
+                self.db.execute("UPDATE inbox SET state='delivered' WHERE id=?",(receipt,))
+        self.db.execute('UPDATE watches SET last=? WHERE k=? AND ticket=?',(fingerprint,k,t['id']))
+
+    def tick(self):
+        watches = self.db.execute('SELECT * FROM watches').fetchall()
+        export = self.p.get('status_export')
+        if not watches and not export:
+            return
+        tasks = self.tasks(self.config['repos'])
+        if export:
+            destination = Path(export['path'])
+            rows = []
+            for t in tasks.values():
+                if t['repo'] in export['repos']:
+                    job = t['job'] or {}
+                    rows.append(dict(id=t['id'],repo=t['repo'],title=t['title'],stage=t['stage'],
+                        state=job.get('state'),pr=job.get('pr_url'),commit=job.get('commit_sha')))
+            with tempfile.NamedTemporaryFile(dir=destination.parent,mode='w',delete=False) as f:
+                json.dump(dict(observed=time.time(),tasks=rows),f)
+            os.replace(f.name,destination)
+        for w in watches:
+            try:
+                self.report(w,tasks[w['ticket']])
+            except Exception as exc:
+                print('Status pending',type(exc).__name__,flush=True)
+
+
+def serve(config,p):
+    from slack_sdk import WebClient
+    from slack_sdk.socket_mode import SocketModeClient
+    from slack_sdk.socket_mode.response import SocketModeResponse
+    import fcntl
+    os.umask(0o077)
+    lock = (Path(config['state_dir'])/'slack.lock').open('a')
+    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    if p.get('chatgpt_home') and (set(p['humans']) != {p['approver']} or p.get('peers') or p.get('read_apps')):
+        raise PermissionError('Use a dedicated shared inference backend for multiple senders')
+    client = WebClient(token=os.environ['KODI_SLACK_BOT_TOKEN'],retry_handlers=[])
+    me = client.auth_test()
+    if (me['team_id'],me['user_id'])!=(p['team'],p['bot']):
+        raise PermissionError
+    if p['approver'] in p.get('peers',{}) or set(p['humans']) & set(p.get('peers',{})):
+        raise PermissionError
+    approver = client.users_info(user=p['approver'])['user']
+    if (approver.get('is_bot',True) or approver.get('deleted') or approver.get('is_app_user')
+            or approver['team_id']!=p['team'] or approver['id']!=p['approver']):
+        raise PermissionError
+    g = Gateway(config,p,client)
+    socket = SocketModeClient(app_token=os.environ['KODI_SLACK_APP_TOKEN'],web_client=client)
+    def accept(conn,req):
+        b = req.payload
+        e = b.get('event',{})
+        key = None
+        if req.type=='events_api' and e.get('ts') and e.get('user'):
+            active = False
+            if e.get('thread_ts'):
+                with sqlite3.connect(Path(config['state_dir'])/'slack.sqlite') as db:
+                    active = db.execute('SELECT 1 FROM sessions WHERE k=? AND expires>?',
+                        (json.dumps([e.get('channel'),e['thread_ts']]),time.time())).fetchone()
+            if admit(p,b,active):
+                key = digest([p['team'],e['channel'],e['ts']])
+        elif req.type=='interactive' and b.get('actions') and b['actions'][0]['action_id']=='kodi_approve':
+            key = digest(b['trigger_id'])
+        if key:
+            with sqlite3.connect(Path(config['state_dir'])/'slack.sqlite') as db:
+                db.execute("INSERT OR IGNORE INTO inbox VALUES(?,?,'pending')",(key,json.dumps(b)))
+        conn.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id))
+    socket.socket_mode_request_listeners.append(accept)
+    socket.connect()
+    next_poll = 0
+    while True:
+        try:
+            if next_poll<time.monotonic():
+                next_poll = time.monotonic()+30
+                g.tick()
+            row = g.db.execute("SELECT * FROM inbox WHERE state='pending' ORDER BY rowid LIMIT 1").fetchone()
+            if not row:
+                time.sleep(.5)
+                continue
+            b = json.loads(row['payload'])
+            g.db.execute("UPDATE inbox SET state='uncertain',payload=NULL WHERE id=?",(row['id'],))
+            try:
+                if 'actions' in b:
+                    g.approve(b)
+                else:
+                    g.handle(b,row['id'])
+            except Exception:
+                e = b.get('event') or b.get('message',{})
+                channel = e.get('channel') or b['channel']['id']
+                if 'actions' in b and b.get('user',{}).get('id')==p['approver'] and channel in p['channels']:
+                    client.chat_postEphemeral(user=p['approver'],channel=channel,
+                        text='Approval could not be verified. Check the current GitHub review before retrying.')
+                if 'actions' not in b and not e.get('bot_id') and (channel.startswith('D') or channel in p['channels']):
+                    g.post(json.dumps([channel,e.get('thread_ts') or e['ts']]),
+                           'Could not confirm this action. Check current state before retrying. Reference '+row['id'][:10])
+                raise
+            g.db.execute("UPDATE inbox SET state='done' WHERE id=?",(row['id'],))
+        except Exception as exc:
+            print('Reconcile Slack event',type(exc).__name__,flush=True)
+
+
+if __name__=='__main__':
+    serve(*(json.loads(Path(path).read_text()) for path in sys.argv[1:]))
