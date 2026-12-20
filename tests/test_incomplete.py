@@ -41,6 +41,9 @@ class ResumeTest(unittest.TestCase):
         self.c.store.update(1,error='timeout: technical failure')
         incomplete.failures.record(self.c.store,1,'author','1',incomplete.WorkerTimeout())
 
+    def test_owner_can_continue_an_inspected_tracked_patch_and_follow_it(self):
+        self.owner_recovery('queued from the inspected patch',1)
+
     def test_owner_slack_recovery_preserves_attempt_and_rejects_replay(self):
         self.timeout()
         self.owner_recovery('queued from the retained edits',1)
@@ -61,6 +64,7 @@ class ResumeTest(unittest.TestCase):
         self.assertEqual(self.c.store.get(1)['state'],'blocked')
         gateway.handle(dict(team_id='T',event=event), 'owner')
         self.assertIn(message,client.chat_postMessage.call_args.kwargs['text'])
+        self.assertEqual(gateway.db.execute('SELECT count(*) FROM watches').fetchone()[0],1)
         gateway.handle(dict(team_id='T',event=event), 'repeat')
         self.assertEqual(self.c.store.get(1)['state'],'queued')
         self.assertEqual(self.c.store.get(1)['attempt'],attempt)

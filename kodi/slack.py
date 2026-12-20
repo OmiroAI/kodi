@@ -14,7 +14,7 @@ import urllib.request
 
 from . import review_status, conversation, owner_review, slack_alerts, slack_soul
 from .clarification import Intake
-from .slack_context import blocker, missing_tool, timeout_context, reference, render, snapshot
+from .slack_context import blocker, missing_tool, timeout_context, reference, render, snapshot, observation
 from .dashboard import Dashboard, coordinator
 from .delivery_lock import acquire
 
@@ -165,9 +165,12 @@ class Gateway:
         if blocked:
             with coordinator(self.config) as c:
                 for job in blocked:
+                    from .agent import public_progress
+                    live = c.store.get(job['id'])
+                    if live and live['updated'] == job['updated']:
+                        job['engineering_turn'] = public_progress(c.store, live)
                     job['missing_tool'] = missing_tool(c.store, job)
                     if job.get('pr_url') and job.get('commit_sha'):
-                        live = c.store.get(job['id'])
                         if live and live['updated'] == job['updated']:
                             job['review_evidence'] = review_status.describe(c, live)
                     if (job.get('error') or '').startswith('timeout:'):
@@ -228,7 +231,10 @@ class Gateway:
                 return task['id']
         if not t or plan['repo']!=t['repo']:
             raise ValueError
-        if action in ('start','pause','resume','prioritize') and not t.get('linked') and t['id'] not in text:
+        ref = reference(t)
+        named = t['id'] in text or (re.search(r'(?<![\w-])'+re.escape(ref)+r'(?![\w-])',text)
+                                     and sum(reference(item) == ref for item in tasks.values()) == 1)
+        if action in ('start','pause','resume','prioritize') and not t.get('linked') and not named:
             raise ValueError('Reference the ticket explicitly')
         if action=='start' and t['stage']=='Backlog':
             self.dashboard.mutate('/api/tasks/'+t['id']+'/stage',{'stage':'Ready'})
@@ -306,18 +312,37 @@ class Gateway:
             if not target or not slack_alerts.permitted(self, target['repo']):
                 return
         command = slack_alerts.RECOVER.fullmatch(direct)
-        if command and (alert or (command[1] or '').startswith('#')):
+        links = [r[0] for r in self.db.execute('SELECT ticket FROM watches WHERE k=?',(k,)) if r[0] in tasks]
+        explicit = command and (command[1] or '').startswith('#')
+        if command and (alert or explicit or (session and session['expires'] > time.time()
+                and session['thread'].startswith(isolation+':') and links)):
             if role != 'human' or user != self.p.get('approver') or e.get('files'):
                 self.post(k, 'Only the owner can request recovery.')
                 return
-            if not alert:
+            if not alert and not explicit:
+                if len(links) != 1 or not self.db.execute(
+                        'SELECT 1 FROM watches WHERE k=? AND ticket=? AND actor=?',
+                        (k,links[0],user)).fetchone():
+                    self.post(k, 'Specify one ticket number to retry.')
+                    return
+                target = tasks[links[0]]
+            elif not alert:
                 target = next((t for t in tasks.values() if reference(t) == command[1]), None)
             if not target or ((command[1] or '').startswith('#') and reference(target) != command[1]):
                 self.post(k, 'No matching ticket in this scope or alert.')
                 return
             if scope(self.client,self.p,channel,user)!=repos:
                 raise PermissionError
-            self.post(k, slack_alerts.recover(self,target,origin,alert),tasks=tasks)
+            result = slack_alerts.recover(self,target,origin,alert)
+            observed = self.tasks(repos).get(target['id'])
+            if observed and observed['repo'] == target['repo'] and observed.get('job'):
+                before = target.get('job') or {}
+                after = observed['job']
+                if (before.get('state') == 'blocked' and before['id'] == after['id']
+                        and after['state'] != 'blocked'):
+                    self.db.execute('INSERT OR IGNORE INTO watches VALUES(?,?,?,NULL,NULL)',(k,target['id'],user))
+                    result += '\nTracking [['+reference(observed)+']] · '+observed['stage']
+            self.post(k, result,tasks=tasks)
             return
         if alert and re.fullmatch(r'hold(?: #\d+)?',direct,re.I):
             self.post(k,'No change made. Use the ticket controls to pause work.')
@@ -334,7 +359,6 @@ class Gateway:
             else:
                 self.post(k,'No matching ticket in this scope.')
             return
-        links = [r[0] for r in self.db.execute('SELECT ticket FROM watches WHERE k=?',(k,)) if r[0] in tasks]
         if alert:
             links = [alert['ticket']]
         for t in tasks.values():
@@ -373,7 +397,39 @@ class Gateway:
             if session and session['thread'].startswith(isolation+':'):
                 resume = session['thread'].split(':',1)[1]
             policy = dict(self.p, agent_library=self.config.get("agent_library"))
-            thread, plan = conversation.ask(policy,repos,isolation,resume,prompt,folder,images)
+            inspected = {}
+            while True:
+                thread, plan = conversation.ask(policy,repos,isolation,resume,prompt,folder,images)
+                if plan['action'] != 'inspect':
+                    break
+                if scope(self.client,self.p,channel,user) != repos:
+                    raise PermissionError
+                ticket = plan['ticket']
+                if (ticket not in tasks or tasks[ticket]['repo'] != plan['repo']
+                        or (alert and ticket != alert['ticket'])):
+                    raise PermissionError
+                if ticket in inspected or len(inspected) >= 2:
+                    self.post(k, 'Inspection limit reached. No action taken. Specify one ticket to investigate.')
+                    return
+                fresh = self.tasks(repos).get(ticket)
+                if not fresh or fresh['repo'] != plan['repo']:
+                    raise PermissionError
+                inspected[ticket] = fresh
+                with coordinator(self.config) as c:
+                    facts = observation(c, fresh)
+                resume, images = thread, []
+                prompt = json.dumps(dict(engine_observation=facts, inspections_remaining=2-len(inspected),
+                                         original_request=text, alert_read_only=bool(alert)))
+            if inspected and not alert and plan['action'] not in ('reply','status'):
+                # The original message and links alone determine authority.
+                ticket = plan['ticket']
+                if ticket:
+                    if ticket not in inspected:
+                        raise PermissionError
+                    current = self.tasks(repos).get(ticket)
+                    if current != inspected[ticket]:
+                        self.post(k, 'The ticket changed during inspection. No action taken.')
+                        return
         if scope(self.client,self.p,channel,user)!=repos:
             raise PermissionError
         self.db.execute('REPLACE INTO sessions VALUES(?,?,?,?)',(k,isolation+':'+thread,time.time()+86400,hops))
@@ -388,7 +444,16 @@ class Gateway:
             observed = self.tasks(repos)[ticket]
             tasks[ticket] = observed
             suffix = '\nTracking [['+reference(observed)+']] · '+observed['stage']
-        self.post(k,plan['reply'][:3100]+suffix,tasks=tasks)
+        if ticket and plan['action'] not in ('reply','status'):
+            # A proposed action may have matched an existing task or raced dispatch.
+            # Ground the receipt in the board readback, never the model's prediction.
+            job = observed.get('job') or {}
+            receipt = observed['title'] + suffix
+            if job.get('pr_url'):
+                receipt += '\n' + job['pr_url']
+            self.post(k,receipt,tasks=tasks)
+        else:
+            self.post(k,plan['reply'][:3100]+suffix,tasks=tasks)
 
     def approve(self,body):
         user = body['user']['id']

@@ -64,6 +64,13 @@ def blocker(job):
     if category == 'timeout':
         return job.get('timeout_context') or 'A delivery step exceeded its deadline. Verify worker exit before retrying.'
     if category == 'delivery_incomplete':
+        progress = job.get('engineering_turn')
+        if progress and progress['attempt'] == job['attempt']:
+            count = f"Attempt {progress['attempt']} of {progress['limit']}."
+            if progress['outcome'] == 'budget':
+                return count + ' Coding budget exhausted. An operator must inspect the checkout before any extra attempts.'
+            if progress['outcome'] == 'stalled':
+                return count + ' No new checkout state. Check the retained edits and failing step before retrying.'
         tool = {'jdk':'Java', 'android_sdk':'the Android SDK'}.get(job.get('missing_tool'))
         if tool:
             return f'The worker reported missing {tool}. Verify the worker image and rerun the affected tests.'
@@ -160,4 +167,30 @@ def render(text, tasks, base):
         elif cut.rfind('<') > cut.rfind('>'):
             cut = cut[:cut.rfind('<')]
         result = cut + '\n…'
+    return result
+
+
+def observation(c, task):
+    """Allowlisted Engine facts only. No raw reports, checkout contents or diagnostics."""
+    from . import agent, incomplete
+    result = dict(ticket=task['id'], ref=reference(task), repo=task['repo'], stage=task['stage'])
+    job = task.get('job')
+    if not job:
+        return result
+    current = c.store.get(job['id'])
+    if (not current or current['board_id'] != task['id'] or current['repo'] != task['repo']
+            or current['updated'] != job['updated'] or current['state'] != job['state']):
+        raise ValueError('Ticket changed during inspection')
+    result.update(state=current['state'], attempt=current['attempt'],
+                  limit=incomplete.attempt_limit(c.config, c.store, job['id']),
+                  last_checkpoint=agent.public_progress(c.store,current),
+                  pr=current['pr_url'], commit=current['commit_sha'])
+    if current['commit_sha']:
+        result['recorded_qa'] = c.store.candidate_qa(job['id'],current['commit_sha'])[0]
+    if current['state'] == 'blocked':
+        result['blocker'] = blocker(job)
+    if current['state'] == 'queued':
+        owner = c.store.repository_blocker(current)
+        if owner and owner['repo'] == task['repo']:
+            result['waiting_for'] = '#' + str(owner['id'])
     return result

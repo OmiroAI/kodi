@@ -119,7 +119,8 @@ def recover(g, task, origin, alert=None):
                 incomplete.resume(c, job['id'], plan['digest'], 'slack:'+origin)
                 return f'{ref} queued for implementation from the verified clean checkout. QA and review still apply.'
             if not plan['extension']:
-                return f'{ref} has no eligible coding timeout.'
+                incomplete.resume(c, job['id'], plan['digest'], 'slack:'+origin)
+                return f'{ref} queued from the inspected patch within the existing attempt limit. QA and review still apply.'
             incomplete.resume(c, job['id'], plan['digest'], 'slack:'+origin)
             return (f"{ref} queued from the retained edits. Attempt {job['attempt']+1} "
                     f"has a {plan['extension']['seconds']}-second coding limit. QA and review still apply.")
