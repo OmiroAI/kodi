@@ -15,6 +15,7 @@ class CodingGuidanceTests(unittest.TestCase):
     def test_coding_scope_and_repair_paths(self):
         for contract in (None, {'task_type': 'IMPLEMENTATION'}):
             initial = author_prompt(contract, self.job)
+            self.assertNotIn("no_change", initial)
             self.assertIn(TDD_SKILL_DIR, initial)
             self.assertIn('actual observation', initial)
             self.assertIn('alternate comparable runs', initial)

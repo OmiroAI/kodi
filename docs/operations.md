@@ -468,7 +468,13 @@ An older ticket stalled before session pinning can enter its first thread
 through the existing inspection and resume commands. This requires a previous
 recovery, a completed Codex attempt followed by a rejected incomplete report,
 an unchanged tracked checkout matching both the recovery and stalled checkpoint,
-and remaining budget. The preview flags this transition with `adopt`. It can
+and remaining budget. An older author could report an incomplete implementation
+with the learning-only `no_change` fields. That rejection skipped checkpoint
+creation. In that case, adoption requires a matching continuation checkpoint
+from the immediately preceding attempt, after the last recovery. The report
+must contain the standard fields plus only those two learning fields and
+claim no acceptance. This exception never grants automatic retries, successful
+delivery or new permissions. The preview flags this transition with `adopt`. It can
 only run once. The native Slack owner can request the same transition in scope.
 Do not delete a session directory to retry a job.
 
