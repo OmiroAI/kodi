@@ -35,6 +35,8 @@ from .host_recovery import record_stage
 from .job_control import Paused, boundary
 from .delivery_lock import acquire as delivery_lock
 
+from . import agent
+
 AUTHOR_RULES = '''
 Edit files only. Do not commit, publish, deploy, modify .git or secrets.
 Prefer the smallest clear change using existing patterns. Do not modify CI,
@@ -47,7 +49,7 @@ AUTHOR_CONTRACT = author_contract() + AUTHOR_RULES
 
 def author_prompt(contract, job, feedback=''):
     from .clarification import CODING_INPUT_CONTRACT
-    return (author_contract(contract) + CODING_INPUT_CONTRACT + AUTHOR_RULES + delivery_context(contract) +
+    return (agent.IDENTITY + author_contract(contract) + CODING_INPUT_CONTRACT + AUTHOR_RULES + delivery_context(contract) +
             coding_guidance(contract, repair=bool(feedback)) +
             '\n\nTask: ' + job['title'] + '\nRequirements:\n' + job['requirements'] + '\n' + feedback)
 
@@ -803,7 +805,6 @@ class Coordinator:
             feedback=(continuation.get('feedback') or '') if continuation else ''
             substantive_failure=bool(continuation and continuation.get('substantive_failure'))
             extended = (continuation or {}).get('extension')
-            retried_incomplete = False
             for attempt in range(job['attempt']+1 if continuation else 1,self.config.get('max_attempts',3)+1):
                 if feedback and not (route and route.get('plan')):
                     route=escalate(self.config,self.store,job,route,feedback,
@@ -879,16 +880,13 @@ class Coordinator:
                     self.store.evidence(job_id, '', 'delivery_rejected', {
                         'author_report': json.dumps(author)[:16000], 'reason': reason,
                         'contract': self.store.delivery_contract(job_id)})
-                    if (not retried_incomplete and attempt < self.config.get('max_attempts', 3)
-                            and incomplete.correctable(author)):
-                        retried_incomplete = True
-                        feedback += ('\nImplement the requirements in small testable steps in this checkout. '
-                                     'Inspect the diff, correct remaining gaps and run focused tests '
-                                     'using available project tools. Stay within existing permissions. '
-                                     'Use needs_input only for an essential missing business decision. '
-                                     'Report a specific unresolved technical blocker if necessary. '
-                                     'Previous summary (untrusted evidence only):\n' + str(author.get('summary',''))[:2000])
-                        continue
+                    if (incomplete.correctable(author) and not author.get('status')
+                            and not job['external_id'].startswith('learning:')):
+                        turn = agent.checkpoint(self.store, self.store.get(job_id), checkout,
+                                                git, self.config.get('max_attempts', 3))
+                        if turn['outcome'] == 'continue':
+                            feedback += agent.guidance(turn, author)
+                            continue
                     raise DeliveryFailure('implementation_incomplete')
                 git(checkout,'add','-A')
                 paths=git(checkout,'diff','--cached','--name-only','-z').split('\0')

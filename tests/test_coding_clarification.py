@@ -185,8 +185,13 @@ class CodingClarificationTests(unittest.TestCase):
         with patch('kodi.incomplete.fingerprint',return_value={}):
             self.check_resumed('timeout')
 
+    def test_progress_continues_through_multiple_turns_without_owner_prompt(self):
+        self.check_resumed('progress')
+
     def check_resumed(self, retry):
         job=self.prepare();row=self.ask(job);current=self.answer(job,row)
+        if retry == 'progress':
+            self.c.config['max_attempts']=4
         if retry:
             self.config['repos']['project'].update(worker_image='example:toolchain',worker_guidance='Use offline build')
         calls=[]
@@ -214,11 +219,16 @@ class CodingClarificationTests(unittest.TestCase):
                 if len(calls)==1:
                     return dict(author, delivery_status='incomplete',summary='Check tail position'),{},0
                 self.assertIn('Check tail position',args[3])
+                if retry == 'progress':
+                    if len(calls)==2:
+                        return dict(author,delivery_status='incomplete',summary='Added regression'),{},0
+                    self.assertIn('Added regression',args[3])
             return author,{},0
         real_exists=Path.exists
         def exists(path):return True if path.name=='.git' else real_exists(path)
         def git(checkout,*args):
             if args[:3]==('diff','--cached','--name-only'):return 'search.py\0'
+            if retry == 'progress' and args[0]=='diff':return str(len(calls))
             return 'a'*40
         self.c.store.claim()
         with ExitStack() as stack:
@@ -236,7 +246,7 @@ class CodingClarificationTests(unittest.TestCase):
             self.c.process(self.c.store.get(job['id']))
         clone.assert_not_called();refresh.assert_not_called()
         qa.assert_called_once();draft.assert_called_once();review.assert_called_once()
-        self.assertEqual(self.c.store.get(job['id'])['attempt'],3 if retry else 2)
+        self.assertEqual(self.c.store.get(job['id'])['attempt'],4 if retry=='progress' else 3 if retry else 2)
         self.assertEqual(self.c.store.get(job['id'])['state'],'validated')
 
     def test_coding_worker_outcome_routes_before_report_repair_or_qa(self):

@@ -108,14 +108,25 @@ def preview(c, number):
     plan = inspect(c.store, number)
     timeout = (job['error'] or '').startswith('timeout:')
     budget = extension(c, job) if timeout else None
-    guided = False
+    guided = retained = False
     if not timeout:
         report = latest(c.store, number, 'delivery_rejected') or {}
         author = json.loads(report.get('author_report') or '{}')
         prior = latest(c.store, number, 'incomplete_resume')
+        # An earlier clean recovery may have produced tracked work before
+        # this version started recording engineering turns. Revalidate it once.
+        retained = bool(prior and prior.get('clean_start') and prior.get('guided')
+                        and correctable(author)
+                        and not author.get('status') and job['attempt'] > prior['identity']['attempt']
+                        and not latest(c.store, number, 'engineering_turn')
+                        and (failures.latest(c.store, number, 'author', str(job['attempt'])) or {}).get('completed') is True
+                        and c.store.db.execute(
+                            "SELECT 1 FROM evidence WHERE job=? AND kind='delivery_rejected' AND id > "
+                            "(SELECT MAX(id) FROM evidence WHERE job=? AND kind='incomplete_resume')",
+                            (number, number)).fetchone())
         guided = guided_retry(c, job, author, prior)
         if (not (job['error'] or '').startswith('delivery_incomplete:')
-                or (not guided and (prior or not correctable(author)))
+                or (not guided and not retained and (prior or not correctable(author)))
                 or report.get('contract') != c.store.delivery_contract(number)
                 or (report.get('contract') or {}).get('task_type') != 'IMPLEMENTATION'):
             raise ValueError('No eligible incomplete implementation')
@@ -128,6 +139,8 @@ def preview(c, number):
         raise ValueError('Not an idle incomplete implementation with remaining attempts')
     clean_start = guided or (not timeout and job['attempt'] == 1 and unimplemented(author))
     identity = fingerprint(Intake(c), job, clean_start=clean_start)
+    if retained and identity != dict(prior['identity'], attempt=job['attempt'], patch=identity['patch']):
+        raise ValueError('Checkout or frozen requirements changed since the last recovery')
     if guided and identity != dict(prior['identity'], attempt=job['attempt']):
         raise ValueError('Checkout or frozen requirements changed since the last recovery')
     digest = hashlib.sha256(json.dumps([plan['digest'], identity, budget, guided], sort_keys=True).encode()).hexdigest()

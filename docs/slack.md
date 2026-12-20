@@ -1,7 +1,7 @@
 # Talking to Kodi in Slack
 
-Kodi investigates approved source exports and delegates engineering work to
-Kodi Engine. The existing coordinator runs independently when chat is offline.
+Kodi investigates approved source exports and continues engineering work through
+[the same ticket](agent-continuity.md). The existing coordinator runs independently when chat is offline.
 Use the native board. GitHub Issues intake and automatic issue creation are
 removed. Existing jobs retain their identities. Reconcile pending legacy
 submissions before switching versions.

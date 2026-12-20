@@ -143,6 +143,31 @@ class ResumeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             incomplete.preview(self.c,1)
 
+    def test_clean_recovery_with_later_partial_work_reenters_only_once(self):
+        self.second_rejection()
+        c=self.c
+        c.config['max_attempts']=6
+        incomplete.resume(c,1,incomplete.preview(c,1)['digest'],'owner','Try a focused implementation')
+        c.board.move(c.config['board'],c.store.get(1)['board_id'],'Blocked')
+        self.file.write_text('regression test')
+        def reject(attempt):
+            c.store.update(1,state='blocked',attempt=attempt,error='delivery_incomplete: partial')
+            incomplete.failures.record(c.store,1,'author',str(attempt),incomplete.failures.DeliveryFailure(),completed=True)
+            c.store.evidence(1,'','delivery_rejected',dict(contract=c.store.delivery_contract(1),
+                             author_report=json.dumps(dict(delivery_status='incomplete'))))
+        reject(4)
+        plan=incomplete.preview(c,1)
+        self.assertFalse(plan['clean_start'])
+        self.file.write_text('other')
+        with self.assertRaises(ValueError):
+            incomplete.resume(c,1,plan['digest'],'owner')
+        self.file.write_text('regression test')
+        incomplete.resume(c,1,plan['digest'],'owner')
+        self.assertTrue(incomplete.continuation(Intake(c),c.store.get(1)))
+        reject(5)
+        with self.assertRaises(ValueError):
+            incomplete.preview(c,1)
+
     def test_guidance_cannot_replace_permission_or_clarification(self):
         self.second_rejection(permission_request=True)
         with self.assertRaises(ValueError):
