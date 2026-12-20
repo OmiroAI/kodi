@@ -234,13 +234,17 @@ def merge_queue_observation(repo, number):
     return dict(head=pull['headRefOid'], state=pull['state'], queued=entry is not None)
 
 
+class RemoteReadUnavailable(RuntimeError):
+    pass
+
+
 def remote_head(repo, branch):
     result = subprocess.run(['git','-c','credential.helper=',
         '-c','credential.helper=!gh auth git-credential','-c','core.hooksPath=/dev/null',
         'ls-remote','https://github.com/'+repo+'.git','refs/heads/'+branch],
         capture_output=True,text=True,timeout=120,env=environment())
     if result.returncode:
-        raise RuntimeError('Could not verify remote PR branch')
+        raise RemoteReadUnavailable('Could not verify remote PR branch')
     rows = result.stdout.splitlines()
     return rows[0].split()[0] if len(rows)==1 else None
 

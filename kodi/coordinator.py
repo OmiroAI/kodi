@@ -882,7 +882,7 @@ class Coordinator:
                     if (not retried_incomplete and attempt < self.config.get('max_attempts', 3)
                             and incomplete.correctable(author)):
                         retried_incomplete = True
-                        feedback += ('\nContinue the partial implementation in this checkout. '
+                        feedback += ('\nImplement the requirements in small testable steps in this checkout. '
                                      'Inspect the diff, correct remaining gaps and run focused tests '
                                      'using available project tools. Stay within existing permissions. '
                                      'Use needs_input only for an essential missing business decision. '
@@ -1482,13 +1482,27 @@ class Coordinator:
                         if not self.store.gate(job['id'], job['commit_sha']):
                             raise RuntimeError('Exact-SHA independent acceptance is missing')
                         job = dict(job, commit_sha=original)
-                pr=github.pull(job['pr_url'])
-                if pr['state']!='OPEN': return
-                if pr['isDraft'] or not self.human_approved(job,pr):
+                try:
+                    pr=github.pull(job['pr_url'])
+                    if pr['state']!='OPEN': return
+                    waiting = pr['isDraft'] or not self.human_approved(job,pr)
+                except (RuntimeError, OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+                    if pending or job['state'] != 'human_review' or self.store.delivery_ownership(job)['active']:
+                        raise
+                    self.store.update(job['id'], error='GitHub review lookup unavailable. Retrying on the next poll.')
+                    continue
+                if waiting:
                     self.store.update(job['id'], error=('PR is draft' if pr['isDraft']
                         else 'Awaiting current exact-SHA human approval'))
                     self.progress(job)
-                    if not pr['isDraft'] and self.release_approval_wait(job, pr):
+                    try:
+                        released = not pr['isDraft'] and self.release_approval_wait(job, pr)
+                    except (github.RemoteReadUnavailable, subprocess.TimeoutExpired):
+                        if pending or job['state'] != 'human_review' or self.store.delivery_ownership(job)['active']:
+                            raise
+                        self.store.update(job['id'], error='Remote review head unavailable. Retrying on the next poll.')
+                        continue
+                    if released:
                         pending = None
                     elif pending: return
                     elif 'autoMergeRequest' not in pr or pr['autoMergeRequest'] is not None:

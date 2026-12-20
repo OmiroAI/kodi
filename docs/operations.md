@@ -451,10 +451,20 @@ Never use real configuration, login or credential files as test targets.
 The local simulated regressions are in `tests/test_worker_handoff.py`. They do
 not replace exact-commit independent QA, different-model review, required GitHub
 checks or human approval for this patch.
+## Waiting for review
+
+An unavailable GitHub review lookup on an idle PR leaves the ticket in human
+review for another poll. Missing reviewer configuration, confirmed head drift
+and uncertain merge operations still block. A previous handoff record is
+historical evidence only. An owner recovery from a coordinator failure can
+restore human review only after revalidating the same candidate, base,
+requirements and passing checks with an open PR still awaiting approval.
+See [Slack recovery](slack.md) for the user commands.
+
 ## Incomplete implementations
 
 The engine can make one correction per coding run when an author reports
-an incomplete implementation without a specific blocker. It reuses the
+an incomplete or unimplemented result without a specific blocker. It reuses the
 checkout and consumes a normal attempt. A business question still uses
 clarification. No repair grants publication or merge authority.
 
@@ -470,6 +480,9 @@ For a previously blocked native ticket, inspect the tracked edits, fix the
 underlying cause, then run `job-control inspect-incomplete JOB`. Verify the
 base, requirements and patch digest before running
 `job-control resume-incomplete JOB --digest DIGEST --owner-reference REFERENCE`.
+A first attempt explicitly reported as unimplemented can also be recovered
+from a clean checkout. Untracked, ignored or modified files prevent this
+clean restart. All existing attempt and approval gates still apply.
 The optional host argument `--diagnosis` passes up to 1200 characters of
 non-secret, independently verified findings to the next coding attempt.
 Recovery requires an idle unpublished job, its original task branch,

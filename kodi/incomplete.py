@@ -9,14 +9,19 @@ from .runner import git, WorkerTimeout
 from . import failures
 
 
+def unimplemented(author):
+    return isinstance(author, dict) and str(author.get('delivery_status')).strip().casefold() in (
+        'not implemented', 'not_implemented', 'unimplemented')
+
+
 def correctable(author):
-    return (isinstance(author, dict) and author.get('delivery_status') == 'incomplete'
+    return (isinstance(author, dict) and (author.get('delivery_status') == 'incomplete' or unimplemented(author))
             and author.get('task_type', 'IMPLEMENTATION') == 'IMPLEMENTATION'
             and not any(author.get(k) for k in ('permission_request', 'blocker', 'blockers',
                                                 'needs_input', 'no_change')))
 
 
-def fingerprint(intake, job):
+def fingerprint(intake, job, *, clean_start=False):
     identity = intake.checkout_identity(job)
     path = Path(intake.config['state_dir'])/'jobs'/str(job['id'])/'checkout'
     if (identity['head'] != identity['base'] or identity['checkout_branch'] != 'kodi/task-'+str(job['id'])
@@ -24,7 +29,10 @@ def fingerprint(intake, job):
             or git(path, 'ls-files', '--unmerged')):
         raise ValueError('Inspect changed checkout before recovery')
     diff = git(path, 'diff', '--binary', '--no-ext-diff', '--no-textconv', 'HEAD')
-    if not diff:
+    if clean_start:
+        if diff or git(path, 'status', '--porcelain', '--ignored'):
+            raise ValueError('Expected a clean unimplemented checkout')
+    elif not diff:
         raise ValueError('No tracked changes to recover')
     identity['index'] = hashlib.sha256(git(path, 'ls-files', '--stage', '-z').encode()).hexdigest()
     identity['patch'] = hashlib.sha256(diff.encode()).hexdigest()
@@ -91,9 +99,10 @@ def preview(c, number):
             or plan['capacity'] or any(r['status']=='running' for r in plan['invocations'])
             or uncertain_merge(c.store, number)):
         raise ValueError('Not an idle incomplete implementation with remaining attempts')
-    identity = fingerprint(Intake(c), job)
+    clean_start = not timeout and job['attempt'] == 1 and unimplemented(author)
+    identity = fingerprint(Intake(c), job, clean_start=clean_start)
     digest = hashlib.sha256(json.dumps([plan['digest'], identity, budget], sort_keys=True).encode()).hexdigest()
-    return dict(digest=digest, identity=identity, extension=budget)
+    return dict(digest=digest, identity=identity, extension=budget, clean_start=clean_start)
 
 
 def resume(c, number, digest, reference, diagnosis=''):
@@ -122,7 +131,7 @@ def continuation(intake, job):
     plan = latest(intake.store, job['id'], 'incomplete_resume')
     if not plan or plan['identity']['attempt'] != job['attempt']:
         return None
-    if (plan['identity'] != fingerprint(intake, job) or uncertain_merge(intake.store, job['id'])
+    if (plan['identity'] != fingerprint(intake, job, clean_start=plan.get('clean_start',False)) or uncertain_merge(intake.store, job['id'])
             or job['attempt'] >= intake.config.get('max_attempts', 3)):
         raise ValueError('Recovery identity or attempt budget changed')
     task = intake.c.board.request('/tasks/'+job['board_id'])
@@ -131,6 +140,8 @@ def continuation(intake, job):
         raise ValueError('Recovery task changed')
     guidance = (TIMEOUT_GUIDANCE if plan.get('extension') else
                 'Continue the retained changes. Inspect outstanding requirements and rerun verification.')
+    if plan.get('clean_start'):
+        guidance = 'Implement the frozen requirements in small testable steps. A design proposal alone is insufficient.'
     if plan.get('diagnosis'):
         guidance += '\nDiagnostic evidence only. Verify against the checkout and preserve scope:\n' + plan['diagnosis']
     return {'feedback': guidance, 'extension': plan.get('extension')}
