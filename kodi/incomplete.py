@@ -25,6 +25,26 @@ def correctable(author):
     return implementation_report(author) and (author.get('delivery_status') == 'incomplete' or unimplemented(author))
 
 
+def partial_block(author):
+    """A bare delivery label can describe unfinished work. Never override a structured stop."""
+    from .delivery import AUTHOR_SCHEMA
+    return (implementation_report(author) and author.get('delivery_status') == 'blocked'
+            and set(author) <= set(AUTHOR_SCHEMA) | {'task_type'}
+            and isinstance(author.get('behavioral_evidence'), list)
+            and any(isinstance(item, str) and item.strip() for item in author['behavioral_evidence']))
+
+
+def completed_rejection(c, job):
+    result = failures.latest(c.store, job['id'], 'author', str(job['attempt']))
+    if not result or result.get('completed') is not True:
+        return False
+    # The rejection must come after the prior recovery, not from a previous run.
+    return bool(c.store.db.execute(
+        "SELECT 1 FROM evidence WHERE job=? AND kind='delivery_rejected' AND id > "
+        "(SELECT MAX(id) FROM evidence WHERE job=? AND kind='incomplete_resume')",
+        (job['id'], job['id'])).fetchone())
+
+
 def guided_retry(c, job, author, prior):
     # Only a host diagnosis can restart a previously recovered, still empty
     # attempt. The claim must describe the same checkout before and after it.
@@ -35,14 +55,7 @@ def guided_retry(c, job, author, prior):
     previous = prior['identity']
     if previous['attempt'] + 1 != job['attempt']:
         return False
-    result = failures.latest(c.store, job['id'], 'author', str(job['attempt']))
-    if not result or result.get('completed') is not True:
-        return False
-    # The rejection must come after the prior recovery, not from a previous run.
-    return bool(c.store.db.execute(
-        "SELECT 1 FROM evidence WHERE job=? AND kind='delivery_rejected' AND id > "
-        "(SELECT MAX(id) FROM evidence WHERE job=? AND kind='incomplete_resume')",
-        (job['id'], job['id'])).fetchone())
+    return completed_rejection(c, job)
 
 
 def fingerprint(intake, job, *, clean_start=False):
@@ -113,17 +126,14 @@ def preview(c, number):
         report = latest(c.store, number, 'delivery_rejected') or {}
         author = json.loads(report.get('author_report') or '{}')
         prior = latest(c.store, number, 'incomplete_resume')
-        # An earlier clean recovery may have produced tracked work before
-        # this version started recording engineering turns. Revalidate it once.
-        retained = bool(prior and prior.get('clean_start') and prior.get('guided')
-                        and correctable(author)
-                        and not author.get('status') and job['attempt'] > prior['identity']['attempt']
+        # Older versions stopped before recording a turn for partial work.
+        # Require a different tracked patch on the same checkout and a fresh inspection.
+        retained = bool(prior and not author.get('status')
+                        and ((prior.get('guided') and prior.get('clean_start') and correctable(author))
+                             or (not prior.get('clean_start') and not prior.get('partial') and partial_block(author)))
+                        and job['attempt'] > prior['identity']['attempt']
                         and not latest(c.store, number, 'engineering_turn')
-                        and (failures.latest(c.store, number, 'author', str(job['attempt'])) or {}).get('completed') is True
-                        and c.store.db.execute(
-                            "SELECT 1 FROM evidence WHERE job=? AND kind='delivery_rejected' AND id > "
-                            "(SELECT MAX(id) FROM evidence WHERE job=? AND kind='incomplete_resume')",
-                            (number, number)).fetchone())
+                        and completed_rejection(c, job))
         guided = guided_retry(c, job, author, prior)
         if (not (job['error'] or '').startswith('delivery_incomplete:')
                 or (not guided and not retained and (prior or not correctable(author)))
@@ -139,12 +149,14 @@ def preview(c, number):
         raise ValueError('Not an idle incomplete implementation with remaining attempts')
     clean_start = guided or (not timeout and job['attempt'] == 1 and unimplemented(author))
     identity = fingerprint(Intake(c), job, clean_start=clean_start)
-    if retained and identity != dict(prior['identity'], attempt=job['attempt'], patch=identity['patch']):
+    if retained and (identity['patch'] == prior['identity']['patch'] or
+                     identity != dict(prior['identity'], attempt=job['attempt'], patch=identity['patch'])):
         raise ValueError('Checkout or frozen requirements changed since the last recovery')
     if guided and identity != dict(prior['identity'], attempt=job['attempt']):
         raise ValueError('Checkout or frozen requirements changed since the last recovery')
     digest = hashlib.sha256(json.dumps([plan['digest'], identity, budget, guided], sort_keys=True).encode()).hexdigest()
-    return dict(digest=digest, identity=identity, extension=budget, clean_start=clean_start, guided=guided)
+    return dict(digest=digest, identity=identity, extension=budget, clean_start=clean_start,
+                guided=guided, partial=retained and partial_block(author))
 
 
 def resume(c, number, digest, reference, diagnosis=''):

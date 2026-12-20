@@ -22,6 +22,15 @@ class AgentTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 agent.library(config)
 
+    def test_partial_report_cannot_reuse_retained_edits_as_new_progress(self):
+        from unittest.mock import Mock
+        job = dict(id=1,repo='demo',title='Example',requirements='Example',attempt=2)
+        git = lambda *_:'existing patch'
+        before = agent.edits(None,git)[0]
+        with patch('kodi.agent.latest',return_value=None):
+            turn = agent.checkpoint(Mock(),job,None,git,5,require_change_from=before)
+            self.assertEqual(turn['outcome'],'stalled')
+
     def test_stop_cycles_and_share_only_scoped_progress(self):
         job = dict(id=1, repo='demo', title='Example', requirements='Example', attempt=1)
         from unittest.mock import Mock

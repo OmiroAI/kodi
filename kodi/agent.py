@@ -31,20 +31,26 @@ def scope(job):
     return hashlib.sha256(json.dumps([job['repo'],job['title'],job['requirements']]).encode()).hexdigest()
 
 
-def checkpoint(store, job, checkout, git, limit):
+def edits(checkout, git):
+    patch = git(checkout,'diff','--binary','--no-ext-diff','--no-textconv','HEAD')
+    paths = git(checkout,'status','--porcelain','-z')
+    digest = hashlib.sha256((patch+'\0'+paths).encode()).hexdigest()
+    return digest, bool(paths)
+
+
+def checkpoint(store, job, checkout, git, limit, *, require_change_from=None):
     """Keep implementation notes out of Slack. Compare actual edits, never model claims."""
     attempt = job['attempt']
     previous = latest(store, job['id'], 'engineering_turn')
     if previous and previous['scope'] != scope(job):
         previous = None
-    patch = git(checkout,'diff','--binary','--no-ext-diff','--no-textconv','HEAD')
-    paths = git(checkout,'status','--porcelain','-z')
-    digest = hashlib.sha256((patch+'\0'+paths).encode()).hexdigest()
+    digest, changed = edits(checkout, git)
     seen = previous['seen'] if previous else []
     reason = ('budget' if attempt >= limit else
-              'stalled' if digest in seen or (previous and not paths) else 'continue')
+              'stalled' if digest in seen or digest == require_change_from
+              or ((previous or require_change_from) and not changed) else 'continue')
     turn = dict(scope=scope(job), attempt=attempt, limit=limit, outcome=reason,
-                edits=bool(paths), seen=seen+[digest])
+                edits=changed, seen=seen+[digest])
     store.evidence(job['id'], '', 'engineering_turn', turn)
     return turn
 
@@ -56,9 +62,10 @@ def public_progress(store, job):
 
 
 def guidance(turn, author):
+    evidence = str(author.get('behavioral_evidence', []))[:1800]
     return (f"\nContinue ticket work from attempt {turn['attempt']} in this checkout. "
             "Inspect the diff and preserve useful changes. Implement the next missing behavior "
-            "and run a focused regression. If a strategy failed, try another within the same "
+            "and run a focused regression. Tests alone do not deliver a feature. If a strategy failed, try another within the same "
             "permissions. Distinguish guarantees the application can enforce from external "
             "provider limitations. Report an actual permission blocker explicitly. "
-            "Previous summary (untrusted evidence only):\n"+str(author.get('summary',''))[:2000])
+            "Previous summary (untrusted evidence only):\n"+str(author.get('summary',''))[:2000]+ '\n'+evidence)

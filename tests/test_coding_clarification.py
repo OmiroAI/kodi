@@ -221,8 +221,10 @@ class CodingClarificationTests(unittest.TestCase):
                 self.assertIn('Check tail position',args[3])
                 if retry == 'progress':
                     if len(calls)==2:
-                        return dict(author,delivery_status='incomplete',summary='Added regression'),{},0
+                        return dict(author,delivery_status='blocked',summary='Added regression',
+                                    behavioral_evidence=['Offline test tool unavailable']),{},0
                     self.assertIn('Added regression',args[3])
+                    self.assertIn('Offline test tool unavailable',args[3])
             return author,{},0
         real_exists=Path.exists
         def exists(path):return True if path.name=='.git' else real_exists(path)
