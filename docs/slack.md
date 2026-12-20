@@ -18,6 +18,22 @@ The gateway posts questions, blockers, completion and review separately.
 Routine progress goes only to linked threads. Owner alerts can also cover
 unlinked tasks.
 
+### Inspecting work through Kodi Engine
+
+Ask Kodi why a ticket is waiting. The conversation can request a current
+board observation and follow one dependency in the same Slack session.
+Each observation can include the stage, attempt and budget, last checkpoint,
+repository blocker, PR, current commit and recorded QA status for that commit.
+Kodi checks the channel scope before returning each observation. A repeated
+lookup or third inspection ends the exchange without a write.
+
+A request can perform at most one action under the original sender's permissions.
+Inspection alone never authorizes a write. Name a ticket by its board ID or
+displayed reference when starting it outside a linked conversation. Kodi reads
+back the stage after an action and watches the ticket for later changes.
+A matching existing draft can still be in Backlog. Inspect the receipt before
+assuming a coding job started.
+
 ### Private blocker alerts
 
 Set `owner_alerts` to true in the Slack policy to DM the configured approver
@@ -35,7 +51,12 @@ the current ticket, scoped dependencies, sanitized failure details and
 remaining recovery options. Its generated plan cannot mutate the ticket.
 The native owner can explicitly request `unblock #42`, `retry #42` or
 `continue #42` in scope, or `retry` in a current technical alert thread.
-In a current alert, “Unblock please” also works. Eligible cases include
+In a current alert, “Unblock please” also works. In an active conversation
+with one watched ticket, the owner who established the watch can say
+`retry it`. A successful return to the queue also registers a watch in the
+requesting thread. An inspected tracked patch can continue within budget
+when the Engine accepts the recovery. Guided diagnosis and additional
+attempt grants remain host operations. Eligible cases include
 a confirmed coding timeout with retained work and an available extension,
 a first unimplemented attempt with a verified clean checkout, a stalled legacy
 Codex ticket eligible for [its first persistent session](operations.md#incomplete-implementations),

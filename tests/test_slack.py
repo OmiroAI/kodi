@@ -185,6 +185,97 @@ class SlackTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.g.apply(dict(self.plan,action='start',ticket=''),{},['demo'],'4','api','start demo')
 
+    @patch('kodi.slack.conversation.ask')
+    def test_inspect_dependencies_then_report_from_same_session(self, ask):
+        from kodi import agent
+        with coordinator(self.config) as c:
+            def enqueue(title):
+                task = self.g.dashboard.mutate('/api/tasks',dict(title=title,repo='demo',description='Scope'))
+                return task['id'], c.store.enqueue(title,'demo',title,'Scope',task['id'])['id']
+            first, job = enqueue('First')
+            second, _ = enqueue('Second')
+            c.store.update(job,state='blocked',attempt=3,error='delivery_incomplete: private diagnostics')
+            c.store.evidence(job,'','engineering_turn',dict(scope=agent.scope(c.store.get(job)),
+                attempt=3,limit=3,outcome='budget',edits=True))
+        self.e['text']='<@U0> Why is Second waiting?'
+        ask.side_effect = [('thread',dict(self.plan,action='inspect',ticket=ticket))
+                           for ticket in (second,first)] + [
+            ('thread',dict(self.plan,action='status',ticket=second,reply='Waiting on First'))]
+        self.g.handle(self.body,'lookup')
+        self.assertEqual(ask.call_count,3)
+        second_call, third_call = ask.call_args_list[1:]
+        self.assertEqual(second_call.args[3],'thread')
+        self.assertEqual(json.loads(second_call.args[4])['engine_observation']['waiting_for'],'#'+str(job))
+        facts = json.loads(third_call.args[4])['engine_observation']
+        self.assertEqual(facts['last_checkpoint']['outcome'],'budget')
+        self.assertIn('budget exhausted',facts['blocker'])
+        self.assertNotIn('private diagnostics',third_call.args[4])
+        self.client.chat_postMessage.assert_called_once()
+        self.assertIn('Waiting on First',self.client.chat_postMessage.call_args.kwargs['text'])
+
+    @patch('kodi.slack.conversation.ask')
+    def test_inspection_is_bounded_and_not_authority(self, ask):
+        t = self.g.dashboard.mutate('/api/tasks',dict(title='Task',repo='demo',description='Check'))
+        self.e['text']='<@U0> Investigate'
+        inspect = dict(self.plan,action='inspect',ticket=t['id'])
+        ask.return_value = ('thread',inspect)
+        self.g.handle(self.body,'loop')
+        self.assertEqual(ask.call_count,2)
+        self.assertIn('limit reached',self.client.chat_postMessage.call_args.kwargs['text'])
+        ask.return_value = ('thread',dict(inspect,ticket='foreign'))
+        with self.assertRaises(PermissionError):
+            self.g.handle(self.body,'scope')
+        ask.side_effect = [('thread',inspect),('thread',dict(self.plan,ticket=t['id']))]
+        with self.assertRaises(ValueError):
+            self.g.handle(self.body,'injection')
+        self.assertEqual(self.g.tasks(['demo'])[t['id']]['stage'],'Backlog')
+
+    @patch('kodi.slack.conversation.ask')
+    def test_receipt_uses_observed_stage_and_no_speculative_reply(self, ask):
+        ask.return_value = ('thread',dict(self.plan,reply='Already deployed'))
+        self.g.handle(self.body,'new')
+        text=self.client.chat_postMessage.call_args.kwargs['text']
+        self.assertNotIn('Already deployed',text)
+        self.assertIn('Ready',text)
+        self.assertIn('Repair',text)
+
+    @patch('kodi.slack.conversation.ask')
+    def test_membership_checked_before_returning_engine_observations(self,ask):
+        self.live_channel()
+        t = self.g.dashboard.mutate('/api/tasks',dict(title='Task',repo='demo',description='Check'))
+        ask.return_value=('thread',dict(self.plan,action='inspect',ticket=t['id']))
+        self.client.conversations_members.side_effect=[{'members':['U0','U3']},{'members':['U0']}]
+        with self.assertRaises(PermissionError):
+            self.g.handle(self.body,'removed')
+        ask.assert_called_once()
+        self.client.chat_postMessage.assert_not_called()
+
+    @patch('kodi.slack.conversation.ask')
+    def test_explicit_reference_after_inspection_can_start_one_draft(self,ask):
+        from kodi.slack_context import reference
+        t = self.g.dashboard.mutate('/api/tasks',dict(title='Task',repo='demo',description='Check'))
+        ref = reference(self.g.tasks(['demo'])[t['id']])
+        self.e['text']='<@U0> start '+ref
+        ask.side_effect=[('thread',dict(self.plan,action=action,ticket=t['id'])) for action in ('inspect','start')]
+        self.g.handle(self.body,'start')
+        self.assertEqual(self.g.tasks(['demo'])[t['id']]['stage'],'Ready')
+        self.assertEqual(ask.call_count,2)
+        self.assertIn('Ready',self.client.chat_postMessage.call_args.kwargs['text'])
+
+    @patch('kodi.slack.slack_alerts.recover')
+    @patch('kodi.slack.conversation.ask')
+    def test_retry_in_active_owner_watch_only(self,ask,recover):
+        ask.return_value=('thread',self.plan)
+        self.g.handle(self.body,'new')
+        self.e.update(ts='2',thread_ts='1',text='retry it')
+        recover.return_value='No retry was started.'
+        self.g.handle(self.body,'owner')
+        recover.assert_called_once()
+        self.g.db.execute("UPDATE watches SET actor='other'")
+        self.g.handle(self.body,'another')
+        recover.assert_called_once()
+        self.assertIn('Specify one ticket',self.client.chat_postMessage.call_args.kwargs['text'])
+
     def test_no_inferred_authority(self):
         for role,text in [('human','investigate'),('api','fix this'),('agent','assess')]:
             with self.assertRaises((PermissionError,ValueError)):
@@ -283,6 +374,7 @@ class SlackTests(unittest.TestCase):
         self.p.update(image=os.environ['KODI_OFFLINE_IMAGE'],responses_socket=str(path),
                       snapshots={'demo':str(source)},session_home=str(root),model='gpt-5')
         calls = []
+        observations = []
         plan = self.plan
 
         class Model(BaseHTTPRequestHandler):
@@ -290,13 +382,14 @@ class SlackTests(unittest.TestCase):
                 pass
 
             def do_POST(self):
-                self.rfile.read(int(self.headers['content-length']))
+                request = self.rfile.read(int(self.headers['content-length']))
+                observations.append(b'engine_observation' in request and b'queued' in request)
                 calls.append(self.path)
                 self.send_response(200)
                 self.send_header('Content-Type','text/event-stream')
                 self.end_headers()
                 item = dict(type='message',role='assistant',id='msg1',
-                            content=[dict(type='output_text',text=json.dumps(plan))])
+                            content=[dict(type='output_text',text=json.dumps(dict(plan,action='inspect') if len(calls)==2 else plan))])
                 for frame in [dict(type='response.created',response=dict(id='r1')),
                               dict(type='response.output_item.done',item=item),
                               dict(type='response.completed',response=dict(id='r1'))]:
@@ -319,7 +412,8 @@ class SlackTests(unittest.TestCase):
                 self.assertEqual(task['job']['state'],'queued')
                 self.g.tick()
                 self.g.tick()
-                self.assertEqual(calls,['/v1/responses']*2)
+                self.assertEqual(calls,['/v1/responses']*3)
+                self.assertTrue(observations[-1])
                 self.assertEqual(self.client.chat_postMessage.call_count,3)
             finally:
                 server.shutdown()
