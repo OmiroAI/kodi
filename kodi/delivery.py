@@ -96,7 +96,11 @@ def coding_guidance(contract, *, repair=False):
         'Use behavioral_evidence for the input, expected result and actual observation. '
         'Identify checks you could not run. For a changed test, consider a plausible '
         'wrong implementation the assertion would catch. For changes to retry or recovery '
-        'behavior, check repeated input and interruption at the affected write boundary.'
+        'behavior, check repeated input and interruption at the affected write boundary. '
+        'Separate required outcomes from assumptions about how to implement them. '
+        'An absent feature or the need to redesign code is not by itself a blocker. '
+        'Implement feasible parts and test them. If blocked, identify the exact unmet requirement, '
+        'the concrete constraint and what you tried. Do not assume stronger guarantees than requested.'
     )
     if repair:
         guidance += (' For a confirmed defect, trace the failing case to the first incorrect decision. '
