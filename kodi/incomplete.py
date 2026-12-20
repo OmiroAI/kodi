@@ -14,11 +14,35 @@ def unimplemented(author):
         'not implemented', 'not_implemented', 'unimplemented')
 
 
-def correctable(author):
-    return (isinstance(author, dict) and (author.get('delivery_status') == 'incomplete' or unimplemented(author))
+def implementation_report(author):
+    return (isinstance(author, dict)
             and author.get('task_type', 'IMPLEMENTATION') == 'IMPLEMENTATION'
             and not any(author.get(k) for k in ('permission_request', 'blocker', 'blockers',
                                                 'needs_input', 'no_change')))
+
+
+def correctable(author):
+    return implementation_report(author) and (author.get('delivery_status') == 'incomplete' or unimplemented(author))
+
+
+def guided_retry(c, job, author, prior):
+    # Only a host diagnosis can restart a previously recovered, still empty
+    # attempt. The claim must describe the same checkout before and after it.
+    if (not prior or not prior.get('clean_start') or prior.get('guided')
+            or not implementation_report(author) or author.get('status')
+            or not (correctable(author) or author.get('delivery_status') == 'blocked')):
+        return False
+    previous = prior['identity']
+    if previous['attempt'] + 1 != job['attempt']:
+        return False
+    result = failures.latest(c.store, job['id'], 'author', str(job['attempt']))
+    if not result or result.get('completed') is not True:
+        return False
+    # The rejection must come after the prior recovery, not from a previous run.
+    return bool(c.store.db.execute(
+        "SELECT 1 FROM evidence WHERE job=? AND kind='delivery_rejected' AND id > "
+        "(SELECT MAX(id) FROM evidence WHERE job=? AND kind='incomplete_resume')",
+        (job['id'], job['id'])).fetchone())
 
 
 def fingerprint(intake, job, *, clean_start=False):
@@ -84,11 +108,14 @@ def preview(c, number):
     plan = inspect(c.store, number)
     timeout = (job['error'] or '').startswith('timeout:')
     budget = extension(c, job) if timeout else None
+    guided = False
     if not timeout:
         report = latest(c.store, number, 'delivery_rejected') or {}
         author = json.loads(report.get('author_report') or '{}')
+        prior = latest(c.store, number, 'incomplete_resume')
+        guided = guided_retry(c, job, author, prior)
         if (not (job['error'] or '').startswith('delivery_incomplete:')
-                or latest(c.store, number, 'incomplete_resume') or not correctable(author)
+                or (not guided and (prior or not correctable(author)))
                 or report.get('contract') != c.store.delivery_contract(number)
                 or (report.get('contract') or {}).get('task_type') != 'IMPLEMENTATION'):
             raise ValueError('No eligible incomplete implementation')
@@ -99,10 +126,12 @@ def preview(c, number):
             or plan['capacity'] or any(r['status']=='running' for r in plan['invocations'])
             or uncertain_merge(c.store, number)):
         raise ValueError('Not an idle incomplete implementation with remaining attempts')
-    clean_start = not timeout and job['attempt'] == 1 and unimplemented(author)
+    clean_start = guided or (not timeout and job['attempt'] == 1 and unimplemented(author))
     identity = fingerprint(Intake(c), job, clean_start=clean_start)
-    digest = hashlib.sha256(json.dumps([plan['digest'], identity, budget], sort_keys=True).encode()).hexdigest()
-    return dict(digest=digest, identity=identity, extension=budget, clean_start=clean_start)
+    if guided and identity != dict(prior['identity'], attempt=job['attempt']):
+        raise ValueError('Checkout or frozen requirements changed since the last recovery')
+    digest = hashlib.sha256(json.dumps([plan['digest'], identity, budget, guided], sort_keys=True).encode()).hexdigest()
+    return dict(digest=digest, identity=identity, extension=budget, clean_start=clean_start, guided=guided)
 
 
 def resume(c, number, digest, reference, diagnosis=''):
@@ -112,6 +141,12 @@ def resume(c, number, digest, reference, diagnosis=''):
         plan = preview(c, number)
         if plan['digest'] != digest or not reference.strip():
             raise ValueError('Inspect the current patch and supply an operator reference')
+        if plan['guided']:
+            prior = latest(c.store, number, 'incomplete_resume')
+            def normalize(text):
+                return ' '.join(text.casefold().split())
+            if not normalize(diagnosis) or normalize(diagnosis) == normalize(prior.get('diagnosis','')):
+                raise ValueError('A new operator diagnosis is required for the unchanged checkout')
         job = c.store.get(number)
         row = c.store.db.execute('SELECT data FROM dashboard_tasks WHERE id=?', (job['board_id'],)).fetchone()
         task = json.loads(row[0])
@@ -141,7 +176,9 @@ def continuation(intake, job):
     guidance = (TIMEOUT_GUIDANCE if plan.get('extension') else
                 'Continue the retained changes. Inspect outstanding requirements and rerun verification.')
     if plan.get('clean_start'):
-        guidance = 'Implement the frozen requirements in small testable steps. A design proposal alone is insufficient.'
+        guidance = ('Implement the frozen requirements in small testable steps. Start with a focused '
+                    'regression test and run it, then implement and check the behavior. A design proposal '
+                    'alone is insufficient. Keep any verified partial work if a genuine blocker remains.')
     if plan.get('diagnosis'):
         guidance += '\nDiagnostic evidence only. Verify against the checkout and preserve scope:\n' + plan['diagnosis']
     return {'feedback': guidance, 'extension': plan.get('extension')}

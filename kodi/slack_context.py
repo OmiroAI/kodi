@@ -18,7 +18,12 @@ def missing_tool(store, job):
     from .incomplete import unimplemented
     import json
     try:
-        job['unimplemented'] = unimplemented(json.loads(text))
+        author = json.loads(text)
+        job['unimplemented'] = unimplemented(author)
+        if isinstance(author, dict) and author.get('delivery_status') == 'blocked':
+            job['reported_block'] = True
+            job['reported_no_edits'] = bool(re.search(
+                r'\bno (?:files|code)(?: were| was)? changed\b', str(author.get('summary', ''))))
     except ValueError:
         pass
     if any(term in text for term in ('java_home was not set','java_home is not set',
@@ -62,6 +67,10 @@ def blocker(job):
         tool = {'jdk':'Java', 'android_sdk':'the Android SDK'}.get(job.get('missing_tool'))
         if tool:
             return f'The worker reported missing {tool}. Verify the worker image and rerun the affected tests.'
+        if job.get('reported_block'):
+            outcome = 'reported no code changes' if job.get('reported_no_edits') else 'stopped before delivery'
+            return (f"The worker {outcome} on attempt {job['attempt']}. "
+                    "Inspect the implementation constraint and supply a new technical diagnosis before retrying.")
         if job.get('unimplemented'):
             return 'The worker reported no implementation. An implementation attempt is needed before QA and review.'
         return 'Implementation or verification is incomplete. The retained changes need technical inspection before another attempt.'

@@ -55,6 +55,15 @@ class OwnerAlertTests(unittest.TestCase):
         self.assertEqual(ask.call_count,2)
         self.assertEqual(self.c.store.get(self.job)['state'],'blocked')
 
+    def test_no_edits_report_is_explained_without_raw_output(self):
+        self.c.store.update(self.job, attempt=2)
+        self.c.store.evidence(self.job,'','delivery_rejected',dict(author_report=json.dumps(
+            dict(delivery_status='blocked',summary='No files were changed. private diagnostic'))))
+        self.g.tick()
+        text=self.client.chat_postMessage.call_args.kwargs['text']
+        self.assertIn('reported no code changes on attempt 2',text)
+        self.assertNotIn('private diagnostic',text)
+
     def test_missing_build_tool_without_private_diagnostics(self):
         self.c.store.evidence(self.job,'','delivery_rejected',dict(
             author_report='Java is unavailable on PATH, private path'))

@@ -111,6 +111,49 @@ class ResumeTest(unittest.TestCase):
             incomplete.continuation(Intake(self.c),self.c.store.get(1))
         self.assertFalse(incomplete.correctable(dict(delivery_status='not implemented',blocker='permission')))
 
+    def second_rejection(self, **fields):
+        self.file.write_text('original')
+        store = self.c.store
+        report = dict(contract=store.delivery_contract(1),
+                      author_report=json.dumps(dict(delivery_status='not implemented')))
+        store.evidence(1,'','delivery_rejected',report)
+        incomplete.resume(self.c,1,incomplete.preview(self.c,1)['digest'],'owner','First diagnosis')
+        self.c.board.move(self.c.config['board'],store.get(1)['board_id'],'Blocked')
+        store.update(1,state='blocked',attempt=2,error='delivery_incomplete: no implementation')
+        incomplete.failures.record(store,1,'author','2',incomplete.failures.DeliveryFailure(),completed=True)
+        report['author_report'] = json.dumps(dict(delivery_status='blocked',**fields))
+        store.evidence(1,'','delivery_rejected',report)
+
+    def test_guided_clean_retry_requires_new_diagnosis_and_is_single_use(self):
+        self.second_rejection()
+        plan = incomplete.preview(self.c,1)
+        self.assertTrue(plan['guided'])
+        for note in ('', '  FIRST   diagnosis '):
+            with self.assertRaises(ValueError):
+                incomplete.resume(self.c,1,plan['digest'],'owner',note)
+        incomplete.resume(self.c,1,plan['digest'],'owner','Verified a smaller implementation path')
+        job = self.c.store.get(1)
+        self.assertEqual((job['state'],job['attempt']),('queued',2))
+        self.assertIn('smaller implementation',incomplete.continuation(Intake(self.c),job)['feedback'])
+        self.c.store.update(1,state='blocked',attempt=3,error='delivery_incomplete: again')
+        self.c.config['max_attempts']=5
+        incomplete.failures.record(self.c.store,1,'author','3',incomplete.failures.DeliveryFailure(),completed=True)
+        self.c.store.evidence(1,'','delivery_rejected',dict(contract=self.c.store.delivery_contract(1),
+                              author_report=json.dumps(dict(delivery_status='blocked'))))
+        with self.assertRaises(ValueError):
+            incomplete.preview(self.c,1)
+
+    def test_guidance_cannot_replace_permission_or_clarification(self):
+        self.second_rejection(permission_request=True)
+        with self.assertRaises(ValueError):
+            incomplete.preview(self.c,1)
+
+    def test_guidance_refuses_checkout_drift(self):
+        self.second_rejection()
+        self.file.write_text('retained work')
+        with self.assertRaises(ValueError):
+            incomplete.preview(self.c,1)
+
     def test_stale_diff(self):
         self.file.write_text('another change')
         with self.assertRaises(ValueError):

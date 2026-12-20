@@ -483,7 +483,17 @@ base, requirements and patch digest before running
 A first attempt explicitly reported as unimplemented can also be recovered
 from a clean checkout. Untracked, ignored or modified files prevent this
 clean restart. All existing attempt and approval gates still apply.
-The optional host argument `--diagnosis` passes up to 1200 characters of
+If that clean restart also returns without edits, inspect the technical
+constraint and the original requirements. A preview marked `guided` allows
+one host retry with a new `--diagnosis`. This requires a completed worker,
+a later rejected implementation report, the same unchanged clean checkout
+and remaining attempts. An explicit blocker field, permission request or
+pending question prevents this path. Neither a Slack command nor a repeated
+diagnosis can start this retry. The operator must verify that the new
+information actually addresses the constraint. Kodi only compares normalized
+text for repetition. The diagnosis never expands the approved scope.
+
+The host argument `--diagnosis` passes up to 1200 characters of
 non-secret, independently verified findings to the next coding attempt.
 Recovery requires an idle unpublished job, its original task branch,
 an incomplete implementation report or confirmed author timeout, remaining

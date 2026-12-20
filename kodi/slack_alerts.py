@@ -110,6 +110,8 @@ def recover(g, task, origin, alert=None):
                     pass
                 return f'{ref} · {blocker(job)} Could not safely restore the review stage.'
             plan = incomplete.preview(c, job['id'])
+            if plan.get('guided'):
+                return f'{ref} · No code changes were retained. Recovery requires a new operator diagnosis.'
             if plan.get('clean_start'):
                 incomplete.resume(c, job['id'], plan['digest'], 'slack:'+origin)
                 return f'{ref} queued for implementation from the verified clean checkout. QA and review still apply.'
