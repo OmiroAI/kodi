@@ -8,9 +8,9 @@ simple, moderate, or complex. The implementation worker receives that plan.
 
 | Repository setting | Planner | Simple task | Moderate task | Complex task | Independent review |
 | --- | --- | --- | --- | --- | --- |
-| Codex (the default) | Astra, high effort | Local Qwen, low effort; Luna fallback | Terra | Sol | Codex after Qwen; configured reviewer after an OpenAI author |
+| Codex (the default) | Astra, high effort | Local Qwen, low effort; Luna fallback | Terra | Sol or configured top model | Codex after Qwen; configured reviewer after an OpenAI author |
 | `superprivate: true` | Local Qwen, high effort | Local Qwen, low | Local Qwen, high | Local Qwen, xhigh | Separate local model family |
-| `coding_provider: antigravity` | No separate planner | Gemini via `agy` | Gemini via `agy` | Gemini via `agy` | Codex |
+| `coding_provider: antigravity` | No separate planner | Gemini via `agy` | Gemini via `agy` | Gemini or configured top model | Codex |
 
 - **Complexity.** A mechanical edit is simple. A bounded behavior change is
   moderate. Cross-component, concurrency-sensitive, security-sensitive, or
@@ -33,6 +33,35 @@ simple, moderate, or complex. The implementation worker receives that plan.
 The [repository settings below](#repository-author-selection) cover the local
 sockets and model pins. With planning disabled, Codex follows the existing
 profile and triage settings described below.
+
+## Which model writes the most complex changes?
+
+The repository selects its coding provider first. Optionally configure a
+highest tier for each provider in the private operator configuration.
+
+```json
+{
+  "top_coding_profiles": {
+    "codex": {"model": "gpt-6.3-astra", "effort": "medium"},
+    "antigravity": {"model": "gemini-4-neon-high"}
+  }
+}
+```
+
+The same rule applies to active Codex triage, Codex planning and Gemini
+authoring. Three or more distinct signals from concurrency, sensitivity,
+state, recovery, ordering and transfer select the highest tier. Combining
+sensitivity and concurrency also qualifies. For example, ordered uploads
+with offline retries have three signals. A single concurrency requirement
+uses the normal complex tier. This is a heuristic. Inspect the recorded
+signals and verify each model against the provider before enabling it.
+
+Astra 6.3 can write code while a different Astra model plans. Selecting the
+same model for both roles fails validation. Gemini uses the existing
+Antigravity harness with the configured Gemini model and no Codex triage
+call. An eligible implementation failure can promote a regular Gemini job on
+its next attempt. Codex still reviews Gemini work. Omitting a provider pin
+keeps its existing tiers. Superprivate repositories always stay local.
 
 ## Codex triage without planning
 

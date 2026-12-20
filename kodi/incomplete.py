@@ -41,7 +41,7 @@ def completed_rejection(c, job):
     # The rejection must come after the prior recovery, not from a previous run.
     return bool(c.store.db.execute(
         "SELECT 1 FROM evidence WHERE job=? AND kind='delivery_rejected' AND id > "
-        "(SELECT MAX(id) FROM evidence WHERE job=? AND kind='incomplete_resume')",
+        "(SELECT COALESCE(MAX(id),0) FROM evidence WHERE job=? AND kind='incomplete_resume')",
         (job['id'], job['id'])).fetchone())
 
 
@@ -149,22 +149,26 @@ def adoptable(c, job, prior, author):
 
 
 def attempt_limit(config, store, number):
-    grant = latest(store, number, 'sol_upgrade')
+    grant = latest(store, number, 'turn_grant')
     return grant['limit'] if grant else config.get('max_attempts', 3)
 
 
-def sol_profile(c, job):
+def recovery_profile(c, job):
     from . import planning, routing
     from .model_options import author_provider, recorded_author, implementation_selection
-    settings = routing.settings(c.config)
-    if (author_provider(c.config, job) != 'codex' or recorded_author(c.store, job) != 'codex'
-            or planning.enabled(c.config, 'codex') or implementation_selection(c.store, job)
-            or settings.get('mode') != 'active'):
-        raise ValueError('Requires active Codex routing and a Codex ticket')
-    profile = settings['profiles']['Sol']
-    if profile['effort'] != 'medium' or not profile['model'].endswith('-sol'):
-        raise ValueError('Configure Sol at medium effort before recovery')
-    return profile
+    provider = author_provider(c.config, job)
+    if (recorded_author(c.store, job) != provider or planning.enabled(c.config, provider)
+            or implementation_selection(c.store, job)):
+        raise ValueError('Cannot replace an existing plan or change providers')
+    if provider == 'antigravity':
+        profile = routing.top_profile(c.config, provider)
+        if profile:
+            return profile
+    if provider == 'codex':
+        settings = routing.settings(c.config)
+        if settings.get('mode') == 'active':
+            return settings['profiles']['Sol']
+    raise ValueError('No trusted recovery route for this provider')
 
 
 def upgrade_plan(c, job, author, turns):
@@ -172,7 +176,7 @@ def upgrade_plan(c, job, author, turns):
     number = job['id']
     turn = latest(c.store, number, 'engineering_turn')
     attempt = job['attempt']
-    if (type(turns) is not int or not 1 <= turns <= 5 or latest(c.store, number, 'sol_upgrade')
+    if (type(turns) is not int or not 1 <= turns <= 5 or latest(c.store, number, 'turn_grant')
             or attempt != c.config.get('max_attempts', 3) or not correctable(author)
             or author.get('status') or not completed_rejection(c, job)
             or not turn or turn['outcome'] != 'budget' or turn['attempt'] != attempt
@@ -181,10 +185,10 @@ def upgrade_plan(c, job, author, turns):
     checkout = Path(c.config['state_dir'])/'jobs'/str(number)/'checkout'
     if turn['seen'][-1] != agent.edits(checkout, git, legacy=not turn.get('content_hash'))[0]:
         raise ValueError('Retained edits changed')
-    return dict(limit=attempt+turns, profile=sol_profile(c, job))
+    return dict(limit=attempt+turns, profile=recovery_profile(c, job))
 
 
-def preview(c, number, *, sol_turns=0):
+def preview(c, number, *, extra_turns=0):
     from .clarification import Intake
     job = c.store.get(number)
     plan = inspect(c.store, number)
@@ -192,14 +196,14 @@ def preview(c, number, *, sol_turns=0):
     budget = extension(c, job) if timeout else None
     guided = retained = adopt = False
     upgrade = None
-    if timeout and sol_turns:
+    if timeout and extra_turns:
         raise ValueError('Cannot upgrade a timeout')
     if not timeout:
         report = latest(c.store, number, 'delivery_rejected') or {}
         author = json.loads(report.get('author_report') or '{}')
         prior = latest(c.store, number, 'incomplete_resume')
-        if sol_turns:
-            upgrade = upgrade_plan(c, job, author, sol_turns)
+        if extra_turns:
+            upgrade = upgrade_plan(c, job, author, extra_turns)
         # Older versions stopped before recording a turn for partial work.
         # Require a different tracked patch on the same checkout and a fresh inspection.
         retained = bool(prior and not author.get('status')
@@ -234,11 +238,11 @@ def preview(c, number, *, sol_turns=0):
                 guided=guided, adopt=adopt, partial=retained and partial_block(author))
 
 
-def resume(c, number, digest, reference, diagnosis='', *, sol_turns=0):
+def resume(c, number, digest, reference, diagnosis='', *, extra_turns=0):
     if len(diagnosis) > 1200:
         raise ValueError('Diagnosis must be at most 1200 characters')
     with c.store.write(number):
-        plan = preview(c, number, sol_turns=sol_turns)
+        plan = preview(c, number, extra_turns=extra_turns)
         if plan['digest'] != digest or not reference.strip():
             raise ValueError('Inspect the current patch and supply an operator reference')
         if plan['guided']:
@@ -257,7 +261,7 @@ def resume(c, number, digest, reference, diagnosis='', *, sol_turns=0):
         task['workflow_step_id'] = steps['Ready']
         c.store.db.execute('UPDATE dashboard_tasks SET data=? WHERE id=?', (json.dumps(task), job['board_id']))
         if plan['upgrade']:
-            c.store.evidence(number, '', 'sol_upgrade', plan['upgrade'])
+            c.store.evidence(number, '', 'turn_grant', plan['upgrade'])
         if plan['extension']:
             c.store.evidence(number, '', 'author_extension', plan['extension'])
         c.store.evidence(number, '', 'incomplete_resume', dict(plan, reference=reference, diagnosis=diagnosis))
@@ -271,10 +275,10 @@ def continuation(intake, job):
     upgrade = plan.get('upgrade')
     route = None
     if upgrade:
-        if (upgrade != latest(intake.store, job['id'], 'sol_upgrade')
-                or upgrade['profile'] != sol_profile(intake.c, job)):
+        if (upgrade != latest(intake.store, job['id'], 'turn_grant')
+                or upgrade['profile'] != recovery_profile(intake.c, job)):
             raise ValueError('Recovery route changed')
-        route = dict(applied_route='Sol', profile=upgrade['profile'], escalated=True,
+        route = dict(applied_route='recovery', profile=upgrade['profile'], escalated=True,
                      base_commit=plan['identity']['head'], fallback_reason='operator recovery')
     if (plan['identity'] != fingerprint(intake, job, clean_start=plan.get('clean_start',False),
                                         upgrade=bool(upgrade)) or uncertain_merge(intake.store, job['id'])

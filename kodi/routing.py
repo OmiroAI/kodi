@@ -73,6 +73,42 @@ def requires_sol(signals):
     return bool({'concurrent', 'sensitive', 'state'}.intersection(signals) or len(signals) >= 2)
 
 
+def top_profile(config, provider):
+    """An optional highest tier within the already authorized provider."""
+    from .profiles import validate_profile
+    value = config.get('top_coding_profiles', {}).get(provider)
+    if value is None or provider not in ('codex', 'antigravity'):
+        return None
+    if not isinstance(value, dict):
+        raise ValueError('Expected a provider model pin')
+    if provider == 'codex':
+        if set(value) != {'model', 'effort'}:
+            raise ValueError('Expected model and effort')
+        validate_profile(dict(value, supported_efforts=[value['effort']]))
+    elif (set(value) != {'model'} or not isinstance(value['model'], str)
+          or not re.fullmatch(r'gemini-[a-zA-Z0-9.-]+', value['model'])):
+        raise ValueError('Expected a Gemini model pin')
+    return value
+
+
+def highest_complexity(signals):
+    return len(signals) >= 3 or ('sensitive' in signals and 'concurrent' in signals)
+
+
+def gemini_decision(config, store, job, checkout, *, substantive=False):
+    from .runner import git
+    profile = top_profile(config, 'antigravity')
+    signals = risk_signals(job)
+    if not profile or not (substantive or highest_complexity(signals)):
+        return None
+    base = git(checkout, 'rev-parse', 'HEAD')
+    result = dict(profile=profile, applied_route='top', signals=signals,
+                  base_commit=base, provider='antigravity', escalated=substantive,
+                  fallback_reason='substantive implementation failure' if substantive else None)
+    store.evidence(job['id'], base, 'routing', result)
+    return result
+
+
 def decision(config, store, job, checkout, directory, invoke):
     from .worker_lifecycle import worker_active
     worker_active.set(False)
@@ -83,12 +119,13 @@ def decision(config, store, job, checkout, directory, invoke):
     from .runner import git
     from .workspace import context_text
     base = git(checkout, 'rev-parse', 'HEAD')
-    material = json.dumps([job['title'], job['requirements'], context_text(checkout), value, POLICY], sort_keys=True)
+    top = top_profile(config, 'codex') if mode == 'active' else None
+    material = json.dumps([job['title'], job['requirements'], context_text(checkout), value, top, POLICY], sort_keys=True)
     digest = hashlib.sha256(material.encode()).hexdigest()
     rows = store.db.execute("SELECT data FROM evidence WHERE job=? AND sha=? AND kind='routing' ORDER BY id DESC", (job['id'], base))
     for row in rows:
         previous = json.loads(row['data'])
-        if previous['input_hash'] == digest:
+        if previous.get('input_hash') == digest:
             if previous.get('clarification'):
                 raise RuntimeError('Missing business requirements: clarification required')
             return previous
@@ -128,6 +165,8 @@ def decision(config, store, job, checkout, directory, invoke):
             result['profile'] = value['profiles'][route]
     except Exception:
         result['fallback_reason'] = 'invalid, unavailable or over-budget triage'
+    if top and highest_complexity(result['signals']) and not result['clarification']:
+        result.update(applied_route='top', profile=top, fallback_reason=None)
     store.evidence(job['id'], base, 'routing', result)
     if result['clarification']:
         raise RuntimeError('Missing business requirements: clarification required')
@@ -159,7 +198,7 @@ def implementation_failure(stage, evidence):
 
 
 def escalate(config, store, job, route, failure, *, substantive=False):
-    if not substantive or not route or route['applied_route'] == 'Sol':
+    if not substantive or not route or route['applied_route'] in ('Sol', 'top', 'recovery'):
         return route
     result = {**route, 'applied_route':'Sol', 'profile':settings(config)['profiles']['Sol'],
               'escalated':True, 'fallback_reason':'substantive implementation failure',

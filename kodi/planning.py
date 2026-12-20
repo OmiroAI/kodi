@@ -43,9 +43,14 @@ def plan_task(config, store, job, checkout, directory, invoke):
             if pin['model'] == model:
                 raise ValueError('Configure distinct planner and implementation models')
             profiles[tier] = dict(model=pin['model'], effort=pin['effort'])
+    from .routing import risk_signals, requires_sol, top_profile, highest_complexity
+    signals = risk_signals(job) if provider == 'codex' else []
+    top = top_profile(config, provider) if highest_complexity(signals) else None
+    if top and top['model'] == model:
+        raise ValueError('Configure distinct planner and implementation models')
     base = git(checkout, 'rev-parse', 'HEAD')
     material = json.dumps([job['title'], job['requirements'], context_text(checkout)])
-    digest = hashlib.sha256(json.dumps(['task-plan-v2', provider, model, profiles, material],
+    digest = hashlib.sha256(json.dumps(['task-plan-v2', provider, model, profiles, top, material],
                                        sort_keys=True).encode()).hexdigest()
     row = store.db.execute("SELECT data FROM evidence WHERE job=? AND sha=? AND kind='routing' "
                            "AND json_extract(data,'$.input_hash')=? ORDER BY id DESC LIMIT 1",
@@ -69,13 +74,13 @@ def plan_task(config, store, job, checkout, directory, invoke):
             not 1 <= len(value['plan'].strip()) <= 6000):
         raise ValueError('Planner returned an invalid plan or complexity')
     tier = value['complexity']
-    from .routing import risk_signals, requires_sol
-    signals = risk_signals(job) if provider == 'codex' else []
     if requires_sol(signals):
         tier = 'complex'
     result = dict(signals=signals, input_hash=digest, base_commit=base, planner_model=model, planner_effort='high',
                   complexity=tier, plan=value['plan'].strip(), profile=profiles[tier],
                   applied_route=CODEX_PROFILES[tier] if provider == 'codex' else tier, fallback_reason=None)
+    if top:
+        result.update(applied_route='top', profile=top)
     store.evidence(job['id'], base, 'routing', result)
     return result
 
