@@ -228,6 +228,7 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
     if role == 'author':
         from .agent import library
         args[-1:-1] = library(config)
+    ticket = None
     if provider == 'codex' or local:
         selection=config.get('codex_profile') or config.get('selected_coding_profile',{'profile':'legacy'})
         provenance=config.get('author_provenance')
@@ -237,6 +238,11 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
         command = ['codex','exec','--ignore-user-config','--ignore-rules',
                    '--dangerously-bypass-approvals-and-sandbox','--ephemeral','--json',
                    '-o','/output/result.json','-']
+        if (provider == 'codex' and role == 'author' and context_revision is None
+                and config.get('_ticket_thread')):
+            from .ticket_thread import TicketThread
+            ticket = TicketThread(job_dir, config['_ticket_thread'])
+            ticket.configure(args, command)
         if role == 'triage' and config.get('planning_schema'):
             (output/'plan-schema.json').write_text(json.dumps(config['planning_schema']))
             command[2:2] = ['--output-schema', '/output/plan-schema.json']
@@ -422,6 +428,8 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
     final=final.strip()
     if final.startswith('```'): final='\n'.join(final.splitlines()[1:-1])
     value = json.loads(final)
+    if ticket is not None:
+        ticket.confirm(result.stdout)
     (evidence/'result.json').write_text(json.dumps(value))
     return value,usage,time.monotonic()-started
 

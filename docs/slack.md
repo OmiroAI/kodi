@@ -37,7 +37,9 @@ The native owner can explicitly request `unblock #42`, `retry #42` or
 `continue #42` in scope, or `retry` in a current technical alert thread.
 In a current alert, “Unblock please” also works. Eligible cases include
 a confirmed coding timeout with retained work and an available extension,
-a first unimplemented attempt with a verified clean checkout, or an idle
+a first unimplemented attempt with a verified clean checkout, a stalled legacy
+Codex ticket eligible for [its first persistent session](operations.md#incomplete-implementations),
+or an idle
 PR previously verified for human review. For the PR, the gateway checks
 the current head, base, review decision and independent gates again before
 restoring human review. It never retries a push or merge. An ambiguous worker
@@ -68,7 +70,8 @@ GitHub before retrying. Done does not prove deployment.
 
 Inputs can include up to four Slack-hosted PNG, JPEG, Markdown or plain-text
 files of at most 5 MB each. File contents can reach the approved inference
-provider. Only summarized requirements reach coding workers. Never include
+provider. Summarized requirements and validated clarification answers reach the coding
+thread. General Slack history stays outside the author session. Never include
 secrets. Repository documentation remains the durable technical reference.
 
 ## Global Slack reply preferences

@@ -42,9 +42,12 @@ class ResumeTest(unittest.TestCase):
         incomplete.failures.record(self.c.store,1,'author','1',incomplete.WorkerTimeout())
 
     def test_owner_slack_recovery_preserves_attempt_and_rejects_replay(self):
+        self.timeout()
+        self.owner_recovery('queued from the retained edits',1)
+
+    def owner_recovery(self, message, attempt):
         from kodi.slack import Gateway
         from unittest.mock import Mock
-        self.timeout()
         policy = dict(team='T', bot='B', approver='U', owner_alerts=True,
                       humans={'U':['demo']}, channels={}, read_apps=['app'])
         client=Mock()
@@ -57,10 +60,10 @@ class ResumeTest(unittest.TestCase):
         gateway.handle(dict(team_id='T',event=dict(event,app_id='app')), 'api')
         self.assertEqual(self.c.store.get(1)['state'],'blocked')
         gateway.handle(dict(team_id='T',event=event), 'owner')
-        self.assertIn('queued from the retained edits',client.chat_postMessage.call_args.kwargs['text'])
+        self.assertIn(message,client.chat_postMessage.call_args.kwargs['text'])
         gateway.handle(dict(team_id='T',event=event), 'repeat')
         self.assertEqual(self.c.store.get(1)['state'],'queued')
-        self.assertEqual(self.c.store.get(1)['attempt'],1)
+        self.assertEqual(self.c.store.get(1)['attempt'],attempt)
 
     def test_extension_requires_author_timeout(self):
         self.c.store.update(1,error='timeout: technical failure')
@@ -81,6 +84,33 @@ class ResumeTest(unittest.TestCase):
         self.assertIsNone(incomplete.extend_running(self.c,Intake(self.c),job,False))
         self.assertEqual(incomplete.extend_running(self.c,Intake(self.c),job,True)['seconds'],1800)
         self.assertIsNone(incomplete.extend_running(self.c,Intake(self.c),job,True))
+
+    def test_stalled_legacy_session_requires_identical_edits_and_is_single_use(self):
+        from kodi import agent
+        from kodi.model_options import bind_author
+        c=self.c
+        c.config['max_attempts']=5
+        bind_author(c.config,c.store,c.store.get(1))
+        incomplete.resume(c,1,incomplete.preview(c,1)['digest'],'owner')
+        def stall(attempt):
+            c.board.move(c.config['board'],c.store.get(1)['board_id'],'Blocked')
+            c.store.update(1,state='blocked',attempt=attempt,error='delivery_incomplete: partial')
+            incomplete.failures.record(c.store,1,'author',str(attempt),incomplete.failures.DeliveryFailure(),completed=True)
+            c.store.evidence(1,'','delivery_rejected',dict(contract=c.store.delivery_contract(1),
+                             author_report=json.dumps(dict(delivery_status='incomplete'))))
+            before=agent.edits(self.file.parent,incomplete.git)[0]
+            agent.checkpoint(c.store,c.store.get(1),self.file.parent,incomplete.git,5,require_change_from=before)
+        stall(2)
+        plan=incomplete.preview(c,1)
+        self.assertTrue(plan['adopt'])
+        self.file.write_text('changed')
+        with self.assertRaises(ValueError):
+            incomplete.resume(c,1,plan['digest'],'owner')
+        self.file.write_text('partial')
+        self.owner_recovery('first persistent coding session',2)
+        stall(3)
+        with self.assertRaises(ValueError):
+            incomplete.preview(c,1)
 
     def test_continue_once(self):
         incomplete.resume(self.c,1,self.digest,'toolchain restored')
