@@ -15,7 +15,10 @@ unverified, any waiting tickets and the concrete next step. For a proposed
 solution, use the requirements and evidence to suggest a focused test or
 repair. Distinguish a time limit from a failing test. Do not claim access
 to the checkout, logs or full diagnostic output. No model action can
-authorize a recovery. The gateway handles explicit timeout retries.
+authorize a recovery. The gateway handles explicit recovery requests.
+When review_evidence is present, report what passed, what failed and the
+PR link. Historical checks do not prove current approval. A coordinator
+failure does not invalidate prior test results on the same commit.
 
 ## Reply preferences
 

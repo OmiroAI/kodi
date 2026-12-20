@@ -35,8 +35,17 @@ the current ticket, scoped dependencies, sanitized failure details and
 remaining recovery options. Its generated plan cannot mutate the ticket.
 The native owner can explicitly request `unblock #42`, `retry #42` or
 `continue #42` in scope, or `retry` in a current technical alert thread.
-Only confirmed coding timeouts with retained work and an available extension
-qualify. An ambiguous worker exit still requires operator reconciliation.
+In a current alert, “Unblock please” also works. Eligible cases include
+a confirmed coding timeout with retained work and an available extension,
+a first unimplemented attempt with a verified clean checkout, or an idle
+PR previously verified for human review. For the PR, the gateway checks
+the current head, base, review decision and independent gates again before
+restoring human review. It never retries a push or merge. An ambiguous worker
+exit or unresolved merge still requires operator reconciliation.
+
+PR alerts distinguish recorded acceptance and historical GitHub checks
+from live approval. Ask for the evidence using the ticket number or reply
+in the original alert thread. Raw worker output stays private.
 Stale alerts, bot and API messages cannot trigger recovery. These commands
 never authorize a PR.
 The engine gives an incomplete implementation one correction in its

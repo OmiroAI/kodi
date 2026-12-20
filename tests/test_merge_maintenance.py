@@ -466,6 +466,30 @@ class MergeTests(unittest.TestCase):
         self.push.assert_not_called()
         self.merge.assert_not_called()
 
+    def test_unavailable_idle_poll_keeps_review_and_recovers(self):
+        self.pull.side_effect = RuntimeError('unavailable')
+        self.c.maintain_merges()
+        self.assertEqual(self.c.store.get(1)['state'],'human_review')
+        self.assertIn('Retrying',self.c.store.get(1)['error'])
+        self.merge.assert_not_called()
+        self.pull.side_effect = lambda url: dict(self.pr, reviewDecision='REVIEW_REQUIRED')
+        self.head.side_effect = github.RemoteReadUnavailable()
+        self.c.maintain_merges()
+        self.assertEqual(self.c.store.get(1)['state'],'human_review')
+        self.assertIn('Retrying',self.c.store.get(1)['error'])
+        self.head.side_effect = None
+        self.c.maintain_merges()
+        self.assertIn('Awaiting',self.c.store.get(1)['error'])
+        self.merge.assert_not_called()
+
+    def test_unavailable_owned_poll_stays_fail_closed(self):
+        self.c.store.evidence(1,'old','merge_maintenance',{'expected_head':'old'})
+        self.pull.side_effect = RuntimeError('unavailable')
+        self.c.maintain_merges()
+        self.assertEqual(self.c.store.get(1)['state'],'blocked')
+        self.assertTrue(self.c.store.delivery_ownership(self.c.store.get(1))['active'])
+        self.merge.assert_not_called()
+
     def test_mismatches_and_dirty_checkout_block_preserving_budget(self):
         for changes in ({'headRefOid': 'external'}, {'headRefName': 'external'},
                         {'baseRefName': 'release'}, {'headRepositoryOwner': {'login': 'other'}}):

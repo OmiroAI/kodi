@@ -15,6 +15,12 @@ def missing_tool(store, job):
         return None
     report = latest(store, job['id'], 'delivery_rejected') or {}
     text = str(report.get('author_report',''))[:16000].lower()
+    from .incomplete import unimplemented
+    import json
+    try:
+        job['unimplemented'] = unimplemented(json.loads(text))
+    except ValueError:
+        pass
     if any(term in text for term in ('java_home was not set','java_home is not set',
                                     'java is unavailable','java: command not found')):
         return 'jdk'
@@ -48,12 +54,16 @@ def timeout_context(c, job):
 
 def blocker(job):
     category = (job.get('error') or '').partition(':')[0]
+    if job.get('review_evidence'):
+        return job['review_evidence']
     if category == 'timeout':
         return job.get('timeout_context') or 'A delivery step exceeded its deadline. Verify worker exit before retrying.'
     if category == 'delivery_incomplete':
         tool = {'jdk':'Java', 'android_sdk':'the Android SDK'}.get(job.get('missing_tool'))
         if tool:
             return f'The worker reported missing {tool}. Verify the worker image and rerun the affected tests.'
+        if job.get('unimplemented'):
+            return 'The worker reported no implementation. An implementation attempt is needed before QA and review.'
         return 'Implementation or verification is incomplete. The retained changes need technical inspection before another attempt.'
     return POLICIES.get(category, POLICIES['unknown'])[0] + '.'
 

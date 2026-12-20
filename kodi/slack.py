@@ -12,7 +12,7 @@ import tempfile
 import time
 import urllib.request
 
-from . import conversation, owner_review, slack_alerts, slack_soul
+from . import review_status, conversation, owner_review, slack_alerts, slack_soul
 from .clarification import Intake
 from .slack_context import blocker, missing_tool, timeout_context, reference, render, snapshot
 from .dashboard import Dashboard, coordinator
@@ -166,9 +166,24 @@ class Gateway:
             with coordinator(self.config) as c:
                 for job in blocked:
                     job['missing_tool'] = missing_tool(c.store, job)
+                    if job.get('pr_url') and job.get('commit_sha'):
+                        live = c.store.get(job['id'])
+                        if live and live['updated'] == job['updated']:
+                            job['review_evidence'] = review_status.describe(c, live)
                     if (job.get('error') or '').startswith('timeout:'):
                         job['timeout_context'] = timeout_context(c, job)
         return tasks
+
+    def review_evidence(self, tasks):
+        with coordinator(self.config) as c:
+            for task in tasks:
+                job = task.get('job') or {}
+                if not job.get('pr_url') or not job.get('commit_sha') or 'review_evidence' in job:
+                    continue
+                live = c.store.get(job['id'])
+                if (live and live['repo'] == task['repo'] and live['board_id'] == task['id']
+                        and live['updated'] == job['updated']):
+                    job['review_evidence'] = review_status.describe(c, live)
 
     def question(self,t):
         if t['stage']=='Needs input' and t['job']:
@@ -293,7 +308,7 @@ class Gateway:
         command = slack_alerts.RECOVER.fullmatch(direct)
         if command and (alert or (command[1] or '').startswith('#')):
             if role != 'human' or user != self.p.get('approver') or e.get('files'):
-                self.post(k, 'Only the owner can request coding timeout recovery.')
+                self.post(k, 'Only the owner can request recovery.')
                 return
             if not alert:
                 target = next((t for t in tasks.values() if reference(t) == command[1]), None)
@@ -329,11 +344,14 @@ class Gateway:
             context = snapshot(tasks, c.store.timing)
         details = []
         for t in tasks.values():
-            if t['id'] in links or t['id'] in text or re.search(re.escape(reference(t)) + r'\b', text):
+            if (t['id'] in links or t['id'] in text or re.search(re.escape(reference(t)) + r'\b', text)
+                    or (t.get('job') and re.search(r'(?i)\b(?:ticket|evidence for)\s+'+str(t['job']['id'])+r'\b',text))):
                 if t.get('job') and t['job'].get('state') == 'blocked':
                     reason = blocker(t['job'])
                     t = dict(t, job=dict(t['job'], error=reason), wait_reason=reason)
                 details.append(t)
+        if any(t.get('job') and t['job'].get('pr_url') for t in details):
+            self.review_evidence(details)
         if alert:
             for item in details:
                 item['waiting_tickets'] = [reference(other) for other in tasks.values()

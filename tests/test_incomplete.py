@@ -98,6 +98,19 @@ class ResumeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             incomplete.resume(self.c,1,self.digest,'old')
 
+    def test_inspected_first_attempt_without_changes(self):
+        self.file.write_text('original')
+        self.c.store.evidence(1,'','delivery_rejected',dict(contract=self.c.store.delivery_contract(1),
+            author_report=json.dumps(dict(delivery_status='not implemented'))))
+        plan = incomplete.preview(self.c,1)
+        self.assertTrue(plan['clean_start'])
+        incomplete.resume(self.c,1,plan['digest'],'owner')
+        self.assertIn('Implement',incomplete.continuation(Intake(self.c),self.c.store.get(1))['feedback'])
+        self.file.write_text('changed')
+        with self.assertRaises(ValueError):
+            incomplete.continuation(Intake(self.c),self.c.store.get(1))
+        self.assertFalse(incomplete.correctable(dict(delivery_status='not implemented',blocker='permission')))
+
     def test_stale_diff(self):
         self.file.write_text('another change')
         with self.assertRaises(ValueError):

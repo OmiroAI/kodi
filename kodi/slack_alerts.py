@@ -79,7 +79,7 @@ def respond(g, row, text, origin):
 
 RECOVER = re.compile(
     r'(?:(?:can|could|would) you )?(?:please )?(?:retry|unblock|continue)'
-    r'(?: (?:ticket )?(#\d+|this|it))?[?!.]?', re.I)
+    r'(?: (?:ticket )?(#\d+|this|it))?(?: please)?[?!.]?', re.I)
 
 
 def recover(g, task, origin, alert=None):
@@ -89,17 +89,30 @@ def recover(g, task, origin, alert=None):
     job = task['job']
     ref = '[[' + reference(task) + ']]'
     if not job or job['state'] != 'blocked':
-        return f"{ref} is {task['stage']}. No retry was started."
-    if not (job.get('error') or '').startswith('timeout:'):
-        return f'{ref} · {blocker(job)} No timeout retry applies.'
+        url = (job or {}).get('pr_url') or ''
+        return f"{ref} is {task['stage']}. {url} No retry was started."
+    published = bool(job.get('pr_url') and job.get('commit_sha'))
+    if not published and not job.get('unimplemented') and not (job.get('error') or '').startswith('timeout:'):
+        return f'{ref} · {blocker(job)} No eligible worker retry.'
     try:
-        with coordinator(g.config) as c, acquire(g.config['state_dir'], 'Slack author recovery'):
+        with coordinator(g.config) as c, acquire(g.config['state_dir'], 'Slack recovery'):
             live = c.store.get(job['id'])
             if (not live or live['board_id'] != task['id'] or live['repo'] != task['repo']
                     or identity(live, None) != identity(job, None)
                     or (alert and alert['event'] != identity(live, None))):
                 return f'{ref} changed since the alert. No retry was started.'
+            if published:
+                from .review_status import restore
+                try:
+                    if restore(c, live, origin):
+                        return f"{ref} revalidated. Awaiting human review on {job['pr_url']}."
+                except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+                    pass
+                return f'{ref} · {blocker(job)} Could not safely restore the review stage.'
             plan = incomplete.preview(c, job['id'])
+            if plan.get('clean_start'):
+                incomplete.resume(c, job['id'], plan['digest'], 'slack:'+origin)
+                return f'{ref} queued for implementation from the verified clean checkout. QA and review still apply.'
             if not plan['extension']:
                 return f'{ref} has no eligible coding timeout.'
             incomplete.resume(c, job['id'], plan['digest'], 'slack:'+origin)
