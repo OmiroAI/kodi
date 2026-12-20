@@ -112,6 +112,49 @@ class ResumeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             incomplete.preview(c,1)
 
+    def test_legacy_no_change_after_continue_uses_previous_verified_patch_once(self):
+        from kodi import agent
+        from kodi.model_options import bind_author
+        c=self.c
+        c.config['max_attempts']=10
+        c.store.update(1,attempt=5)
+        bind_author(c.config,c.store,c.store.get(1))
+        incomplete.resume(c,1,incomplete.preview(c,1)['digest'],'owner')
+        c.store.update(1,state='coding',attempt=6)
+        turn=agent.checkpoint(c.store,c.store.get(1),self.file.parent,incomplete.git,10)
+        self.assertEqual(turn['outcome'],'continue')
+        c.board.move(c.config['board'],c.store.get(1)['board_id'],'Blocked')
+        c.store.update(1,state='blocked',attempt=7,error='delivery_incomplete: unfinished')
+        report=dict(summary='Retained tests passed',no_change=True,no_change_reason='Feature incomplete',
+                    delivery_status='incomplete',acceptance_evidence=[],test_steps=['Run checks'],
+                    behavioral_evidence=['Offline build passed'])
+        def reject(**fields):
+            c.store.evidence(1,'','delivery_rejected',dict(contract=c.store.delivery_contract(1),
+                             author_report=json.dumps(dict(report,**fields))))
+        reject()
+        with self.assertRaises(ValueError):
+            incomplete.preview(c,1)
+        incomplete.failures.record(c.store,1,'author','7',incomplete.failures.DeliveryFailure(),completed=True)
+        for field in ('permission_request','blocker','needs_input','question','status'):
+            reject(**{field:'stop'})
+            with self.assertRaises(ValueError):
+                incomplete.preview(c,1)
+        reject()
+        self.assertFalse(incomplete.correctable(report))
+        plan=incomplete.preview(c,1)
+        self.assertTrue(plan['adopt'])
+        self.file.write_text('different')
+        with self.assertRaises(ValueError):
+            incomplete.resume(c,1,plan['digest'],'owner')
+        self.file.write_text('partial')
+        c.store.update(1,attempt=8)
+        incomplete.failures.record(c.store,1,'author','8',incomplete.failures.DeliveryFailure(),completed=True)
+        with self.assertRaises(ValueError):
+            incomplete.preview(c,1)
+        c.store.update(1,attempt=7)
+        self.owner_recovery('first persistent coding session',7)
+        self.assertTrue(incomplete.continuation(Intake(c),c.store.get(1)))
+
     def test_continue_once(self):
         incomplete.resume(self.c,1,self.digest,'toolchain restored')
         job = self.c.store.get(1)

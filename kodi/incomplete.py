@@ -115,17 +115,30 @@ def extend_running(c, intake, job, stopped):
     return budget
 
 
+def stalled_report(turn, attempt, author):
+    """Legacy no-change reports were rejected before checkpoint creation."""
+    from .delivery import AUTHOR_SCHEMA
+    if turn['attempt'] == attempt:
+        return turn['outcome'] == 'stalled' and correctable(author) and not author.get('status')
+    return (turn['attempt'] + 1 == attempt and turn['outcome'] == 'continue'
+            and isinstance(author, dict) and set(author) == set(AUTHOR_SCHEMA) | {'no_change', 'no_change_reason'}
+            and author['delivery_status'] == 'incomplete' and author['no_change'] is True
+            and isinstance(author['no_change_reason'], str) and bool(author['no_change_reason'].strip())
+            and author['acceptance_evidence'] == [])
+
+
 def adoptable(c, job, prior, author):
     """Move a stalled ephemeral checkout into its first persistent session once."""
     from . import agent, ticket_thread
     from .model_options import author_provider, recorded_author
-    if (not prior or prior.get('adopt') or not correctable(author) or author.get('status')
+    if (not prior or prior.get('adopt')
             or job['attempt'] <= prior['identity']['attempt']
             or author_provider(c.config, job) != 'codex' or recorded_author(c.store, job) != 'codex'):
         return False
     turn = latest(c.store, job['id'], 'engineering_turn')
-    if (not turn or turn['attempt'] != job['attempt'] or turn['scope'] != agent.scope(job)
-            or turn['outcome'] != 'stalled' or not turn['edits'] or not completed_rejection(c, job)):
+    if (not turn or turn['scope'] != agent.scope(job) or not turn['edits']
+            or turn['attempt'] <= prior['identity']['attempt']
+            or not stalled_report(turn, job['attempt'], author) or not completed_rejection(c, job)):
         return False
     directory = Path(c.config['state_dir'])/'jobs'/str(job['id'])
     return (not ticket_thread.location(directory, ticket_thread.binding(job)).exists()

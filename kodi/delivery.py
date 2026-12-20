@@ -74,8 +74,7 @@ def author_contract(contract=None):
         schema['delivery_status'] = 'completed'
         schema['behavioral_evidence'] = ['evidence for the declared scope']
     return ('Return ONLY JSON using this schema: ' + json.dumps(schema) +
-            '. Report blockers honestly; never invent implementation evidence. ' +
-            'For learning-only no-change use no_change=true, no_change_reason and acceptance_evidence=[].')
+            '. Report blockers honestly; never invent implementation evidence.')
 
 
 TDD_SKILL_DIR = '/etc/codex/skills/tdd'
