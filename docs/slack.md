@@ -48,9 +48,12 @@ from live approval. Ask for the evidence using the ticket number or reply
 in the original alert thread. Raw worker output stays private.
 Stale alerts, bot and API messages cannot trigger recovery. These commands
 never authorize a PR.
-The engine gives an incomplete implementation one correction in its
-remaining attempt budget, preserving the checkout and review gates.
-Explicit blockers and permission requests do not trigger that correction.
+
+Kodi can [continue an incomplete implementation](operations.md#incomplete-implementations)
+in the same checkout within the remaining attempt budget. After the first
+correction, further attempts require a new observed Git state. Explicit
+blockers and permission requests stop automatic continuation. Each candidate
+still needs independent checks and human approval.
 
 Ask an open question to investigate. Start an execution instruction with
 “fix”, “implement”, “start”, “execute” or “build”. Use “create” or “draft”
