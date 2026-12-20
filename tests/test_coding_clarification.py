@@ -202,6 +202,8 @@ class CodingClarificationTests(unittest.TestCase):
             self.assertIn('Ignore case.',args[3])
             self.assertIn('Retain earlier review findings',args[3])
             calls.append(args)
+            from kodi.ticket_thread import binding
+            self.assertEqual(args[0]['_ticket_thread'],binding(job))
             if retry:
                 self.assertEqual(args[0]['worker_image'],'example:toolchain')
                 self.assertIn('Use offline build',args[3])

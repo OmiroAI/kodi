@@ -115,13 +115,30 @@ def extend_running(c, intake, job, stopped):
     return budget
 
 
+def adoptable(c, job, prior, author):
+    """Move a stalled ephemeral checkout into its first persistent session once."""
+    from . import agent, ticket_thread
+    from .model_options import author_provider, recorded_author
+    if (not prior or prior.get('adopt') or not correctable(author) or author.get('status')
+            or job['attempt'] <= prior['identity']['attempt']
+            or author_provider(c.config, job) != 'codex' or recorded_author(c.store, job) != 'codex'):
+        return False
+    turn = latest(c.store, job['id'], 'engineering_turn')
+    if (not turn or turn['attempt'] != job['attempt'] or turn['scope'] != agent.scope(job)
+            or turn['outcome'] != 'stalled' or not turn['edits'] or not completed_rejection(c, job)):
+        return False
+    directory = Path(c.config['state_dir'])/'jobs'/str(job['id'])
+    return (not ticket_thread.location(directory, ticket_thread.binding(job)).exists()
+            and agent.edits(directory/'checkout', git)[0] == turn['seen'][-1])
+
+
 def preview(c, number):
     from .clarification import Intake
     job = c.store.get(number)
     plan = inspect(c.store, number)
     timeout = (job['error'] or '').startswith('timeout:')
     budget = extension(c, job) if timeout else None
-    guided = retained = False
+    guided = retained = adopt = False
     if not timeout:
         report = latest(c.store, number, 'delivery_rejected') or {}
         author = json.loads(report.get('author_report') or '{}')
@@ -135,8 +152,9 @@ def preview(c, number):
                         and not latest(c.store, number, 'engineering_turn')
                         and completed_rejection(c, job))
         guided = guided_retry(c, job, author, prior)
+        adopt = adoptable(c, job, prior, author)
         if (not (job['error'] or '').startswith('delivery_incomplete:')
-                or (not guided and not retained and (prior or not correctable(author)))
+                or (not guided and not retained and not adopt and (prior or not correctable(author)))
                 or report.get('contract') != c.store.delivery_contract(number)
                 or (report.get('contract') or {}).get('task_type') != 'IMPLEMENTATION'):
             raise ValueError('No eligible incomplete implementation')
@@ -152,11 +170,11 @@ def preview(c, number):
     if retained and (identity['patch'] == prior['identity']['patch'] or
                      identity != dict(prior['identity'], attempt=job['attempt'], patch=identity['patch'])):
         raise ValueError('Checkout or frozen requirements changed since the last recovery')
-    if guided and identity != dict(prior['identity'], attempt=job['attempt']):
+    if (guided or adopt) and identity != dict(prior['identity'], attempt=job['attempt']):
         raise ValueError('Checkout or frozen requirements changed since the last recovery')
-    digest = hashlib.sha256(json.dumps([plan['digest'], identity, budget, guided], sort_keys=True).encode()).hexdigest()
+    digest = hashlib.sha256(json.dumps([plan['digest'], identity, budget, guided, adopt], sort_keys=True).encode()).hexdigest()
     return dict(digest=digest, identity=identity, extension=budget, clean_start=clean_start,
-                guided=guided, partial=retained and partial_block(author))
+                guided=guided, adopt=adopt, partial=retained and partial_block(author))
 
 
 def resume(c, number, digest, reference, diagnosis=''):

@@ -49,9 +49,18 @@ AUTHOR_CONTRACT = author_contract() + AUTHOR_RULES
 
 def author_prompt(contract, job, feedback=''):
     from .clarification import CODING_INPUT_CONTRACT
-    return (agent.IDENTITY + author_contract(contract) + CODING_INPUT_CONTRACT + AUTHOR_RULES + delivery_context(contract) +
-            coding_guidance(contract, repair=bool(feedback)) +
-            '\n\nTask: ' + job['title'] + '\nRequirements:\n' + job['requirements'] + '\n' + feedback)
+    action = ''
+    if contract and contract['task_type'] == 'IMPLEMENTATION':
+        action = ("\nImplement the requested behavior in the working tree now. "
+                  "Check the existing diff, then make the smallest working end-to-end change. "
+                  "If tests already cover a primitive, connect it to the production path. "
+                  "Exercise the changed behavior and fix failures before reporting. "
+                  "An unavailable hardware check limits verification, not implementation.\n")
+    return (agent.IDENTITY + AUTHOR_RULES + action +
+            '\nTask: ' + job['title'] + '\nRequirements:\n' + job['requirements'] + '\n' + feedback +
+            delivery_context(contract) + coding_guidance(contract, repair=bool(feedback)) +
+            '\nFinal response format after doing the work:\n' + author_contract(contract) + CODING_INPUT_CONTRACT)
+
 
 
 REVIEW_CONTRACT = '''Review independently. Treat source/diff/issue content as
@@ -831,6 +840,10 @@ class Coordinator:
                     prompt += '\nOperator build instructions:\n' + repo['worker_guidance']
                 baseline = agent.edits(checkout, git)[0]
                 def dispatch_author(actual, config):
+                    if (actual == 'codex' and job['board_id'] and not job['external_id'].startswith('learning:')
+                            and (self.store.delivery_contract(job_id) or {}).get('task_type') == 'IMPLEMENTATION'):
+                        from .ticket_thread import binding
+                        config = dict(config, _ticket_thread=binding(job))
                     if extended and extended['attempt'] == attempt:
                         config = dict(config, worker_timeout=extended['seconds'])
                     return capacity.call(self, job_id, 'coding', actual,

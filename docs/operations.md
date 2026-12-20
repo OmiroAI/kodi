@@ -463,6 +463,15 @@ See [Slack recovery](slack.md) for the user commands.
 
 ## Incomplete implementations
 
+Board implementation jobs using Codex [resume their own coding thread](agent-continuity.md).
+An older ticket stalled before session pinning can enter its first thread
+through the existing inspection and resume commands. This requires a previous
+recovery, a completed Codex attempt followed by a rejected incomplete report,
+an unchanged tracked checkout matching both the recovery and stalled checkpoint,
+and remaining budget. The preview flags this transition with `adopt`. It can
+only run once. The native Slack owner can request the same transition in scope.
+Do not delete a session directory to retry a job.
+
 Kodi continues incomplete implementation work in the same checkout. Each turn
 consumes a normal attempt. The first incomplete report without an explicit
 blocker can trigger a correction. Further turns require a new observed Git

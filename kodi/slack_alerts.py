@@ -92,7 +92,7 @@ def recover(g, task, origin, alert=None):
         url = (job or {}).get('pr_url') or ''
         return f"{ref} is {task['stage']}. {url} No retry was started."
     published = bool(job.get('pr_url') and job.get('commit_sha'))
-    if not published and not job.get('unimplemented') and not (job.get('error') or '').startswith('timeout:'):
+    if not published and not job.get('unimplemented') and not (job.get('error') or '').startswith(('timeout:', 'delivery_incomplete:')):
         return f'{ref} · {blocker(job)} No eligible worker retry.'
     try:
         with coordinator(g.config) as c, acquire(g.config['state_dir'], 'Slack recovery'):
@@ -110,6 +110,9 @@ def recover(g, task, origin, alert=None):
                     pass
                 return f'{ref} · {blocker(job)} Could not safely restore the review stage.'
             plan = incomplete.preview(c, job['id'])
+            if plan.get('adopt'):
+                incomplete.resume(c, job['id'], plan['digest'], 'slack:'+origin)
+                return f'{ref} queued for its first persistent coding session. Retained edits and attempt limits still apply.'
             if plan.get('guided'):
                 return f'{ref} · No code changes were retained. Recovery requires a new operator diagnosis.'
             if plan.get('clean_start'):

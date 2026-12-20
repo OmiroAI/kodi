@@ -8,7 +8,28 @@ A linked Slack conversation can see the last incomplete attempt, limit,
 observed presence of edits and continuation decision. The current ticket state
 takes precedence over a previous intention to continue.
 
-Conversation and coding still use separate Codex invocations. Conversation
+## One coding thread per ticket
+
+For board implementation tasks using Codex, the [runner](../kodi/runner.py)
+starts a native [ticket thread](../kodi/ticket_thread.py) on the first coding
+turn. Subsequent coding attempts, including validated clarification answers
+and QA or review repairs in the coding loop, use `codex exec resume` with
+the pinned UUID. Every turn receives the current requirements and permissions.
+The worker can inspect its prior work even after container replacement.
+Earlier messages and tool results are historical context only. The current
+ticket, checked-out files and actual checks determine what remains.
+
+The pin is outside the worker mounts. Each job has private session and
+SQLite directories beneath its job directory, bound to the repository, job,
+external ID and board ID. Treat session files as sensitive worker evidence.
+Retain them with the job. Do not copy them to Slack, other jobs, shared
+workspace exports or Git. If a pinned rollout disappears or a thread ID
+changes, stop and inspect the ticket. Never resume the most recent global
+session. A failed first turn without a valid result does not establish a pin.
+Timeout and transport recovery still use the existing coordinator limits.
+
+Slack uses a separate read-only conversation session. Validated ticket
+answers reach the coding thread through the board. General conversation
 history, attachments, author reports, raw patches and private tool output
 are not automatically copied across permission boundaries. Conversations
 read approved snapshots. Only the coding turn writes the assigned checkout.
