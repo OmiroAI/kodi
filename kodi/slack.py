@@ -342,6 +342,13 @@ class Gateway:
             t['question']=self.question(t)
         with coordinator(self.config) as c:
             context = snapshot(tasks, c.store.timing)
+            from .agent import public_progress
+            for task in tasks.values():
+                job = task.get('job')
+                if job and job.get('state') in ('coding','blocked'):
+                    current = c.store.get(job['id'])
+                    if current and current['repo'] == task['repo']:
+                        task['engineering_turn'] = public_progress(c.store, current)
         details = []
         for t in tasks.values():
             if (t['id'] in links or t['id'] in text or re.search(re.escape(reference(t)) + r'\b', text)
@@ -365,7 +372,8 @@ class Gateway:
             resume = None
             if session and session['thread'].startswith(isolation+':'):
                 resume = session['thread'].split(':',1)[1]
-            thread, plan = conversation.ask(self.p,repos,isolation,resume,prompt,folder,images)
+            policy = dict(self.p, agent_library=self.config.get("agent_library"))
+            thread, plan = conversation.ask(policy,repos,isolation,resume,prompt,folder,images)
         if scope(self.client,self.p,channel,user)!=repos:
             raise PermissionError
         self.db.execute('REPLACE INTO sessions VALUES(?,?,?,?)',(k,isolation+':'+thread,time.time()+86400,hops))

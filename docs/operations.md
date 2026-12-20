@@ -463,9 +463,18 @@ See [Slack recovery](slack.md) for the user commands.
 
 ## Incomplete implementations
 
-The engine can make one correction per coding run when an author reports
-an incomplete or unimplemented result without a specific blocker. It reuses the
-checkout and consumes a normal attempt. A business question still uses
+Kodi continues incomplete implementation work in the same checkout. Each turn
+consumes a normal attempt. The first incomplete report without an explicit
+blocker can trigger a correction. Further turns require a new observed Git
+state within the configured attempt limit. Repeated edits, returning to an
+empty checkout or exhausting the budget stop the loop. The digest covers
+tracked diffs and Git status including new filenames. Changes only to the
+contents of untracked files may be missed. An edit does not prove correctness.
+
+For a ticket blocked before these checkpoints existed, the existing inspection
+and resume commands can admit tracked edits after clean recovery once. They
+require a completed attempt, a subsequent rejection, an unchanged index,
+branch, requirements and base, and a fresh matching checkout digest. A business question still uses
 clarification. No repair grants publication or merge authority.
 
 Operators can set a repository's optional `worker_image` and

@@ -225,6 +225,9 @@ def _invoke_worker(config, checkout, job_dir, prompt, role, provider,
     args = docker_args(config,name,checkout,auth_dir,output,role in ('review', 'triage', 'report'),
                        inference_socket=socket,
                        coder_skill=role == 'author' and provider == 'codex' and context_revision is None)
+    if role == 'author':
+        from .agent import library
+        args[-1:-1] = library(config)
     if provider == 'codex' or local:
         selection=config.get('codex_profile') or config.get('selected_coding_profile',{'profile':'legacy'})
         provenance=config.get('author_provenance')
