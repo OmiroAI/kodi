@@ -8,15 +8,16 @@ simple, moderate, or complex. The implementation worker receives that plan.
 
 | Repository setting | Planner | Simple task | Moderate task | Complex task | Independent review |
 | --- | --- | --- | --- | --- | --- |
-| Codex (the default) | Astra, high effort | Local Qwen, low effort; Luna fallback | Terra | Sol | Codex after Qwen; configured reviewer after an OpenAI author |
+| Codex (the default) | Astra, high effort | Local Qwen, low effort; Luna fallback | Terra | Sol or configured top model | Codex after Qwen; configured reviewer after an OpenAI author |
 | `superprivate: true` | Local Qwen, high effort | Local Qwen, low | Local Qwen, high | Local Qwen, xhigh | Separate local model family |
-| `coding_provider: antigravity` | No separate planner | Gemini via `agy` | Gemini via `agy` | Gemini via `agy` | Codex |
+| `coding_provider: antigravity` | No separate planner | Gemini via `agy` | Gemini via `agy` | Gemini or configured top model | Codex |
 
 - **Complexity.** A mechanical edit is simple. A bounded behavior change is
   moderate. Cross-component, concurrency-sensitive, security-sensitive, or
-  ambiguous work is complex. The planner chooses the tier. Operator configuration
+  ambiguous work is complex. The planner proposes the tier. The Codex risk checks below can raise it. Operator configuration
   supplies the exact implementation models in `coding_routing.profiles` under
-  `Luna`, `Terra`, and `Sol`; Astra uses `gpt-6-astra`.
+  `Luna`, `Terra`, and `Sol`. The planner defaults to `gpt-6-astra`. Set the top-level
+  `codex_planner_model` to `gpt-6.3-astra` to select the newer planner.
 - **Fallback.** On the cloud-permitted simple route, an absent local endpoint
   selects Luna. A finished local worker failure can hand off to Luna when the
   checkout is clean and no capacity reservation remains. Partial edits or
@@ -33,7 +34,36 @@ The [repository settings below](#repository-author-selection) cover the local
 sockets and model pins. With planning disabled, Codex follows the existing
 profile and triage settings described below.
 
-## Legacy Codex triage
+## Which model writes the most complex changes?
+
+The repository selects its coding provider first. Optionally configure a
+highest tier for each provider in the private operator configuration.
+
+```json
+{
+  "top_coding_profiles": {
+    "codex": {"model": "gpt-6.3-astra", "effort": "medium"},
+    "antigravity": {"model": "gemini-4-neon-high"}
+  }
+}
+```
+
+The same rule applies to active Codex triage, Codex planning and Gemini
+authoring. Three or more distinct signals from concurrency, sensitivity,
+state, recovery, ordering and transfer select the highest tier. Combining
+sensitivity and concurrency also qualifies. For example, ordered uploads
+with offline retries have three signals. A single concurrency requirement
+uses the normal complex tier. This is a heuristic. Inspect the recorded
+signals and verify each model against the provider before enabling it.
+
+Astra 6.3 can write code while a different Astra model plans. Selecting the
+same model for both roles fails validation. Gemini uses the existing
+Antigravity harness with the configured Gemini model and no Codex triage
+call. An eligible implementation failure can promote a regular Gemini job on
+its next attempt. Codex still reviews Gemini work. Omitting a provider pin
+keeps its existing tiers. Superprivate repositories always stay local.
+
+## Codex triage without planning
 
 Routing defaults off and uses the existing Codex login, worker image and proxy.
 Private operator config may set `coding_routing` with `mode` (`off`, `shadow`,
@@ -53,7 +83,14 @@ business requirements block coding. Decisions, including failed triage and
 escalation evidence, use the existing durable evidence store. Input, policy,
 configuration or base changes invalidate reuse. Interrupted checkouts still
 require operator inspection; this feature does not automatically resume them.
-A substantive QA test failure or concrete blocking review finding escalates a
+Concurrent, sensitive and stateful work goes to Sol even for a short ticket.
+Two combined signals among recovery, ordering and transfer also select Sol.
+For example, retrying uploads while preserving order is complex. These rules
+apply to active triage and cloud planning. Review the recorded signals when
+a keyword overestimates the work.
+
+A correctable incomplete report with a continuation checkpoint, a substantive
+QA test failure or a concrete blocking review finding escalates a
 lower profile once on the next existing coding attempt, retaining its checkout
 and budgets. Operational and ambiguous feedback leaves the profile unchanged.
 QA escalation requires exit code 1 and a test-failure diagnostic; missing exit

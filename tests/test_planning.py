@@ -36,6 +36,27 @@ class PlanningTests(unittest.TestCase):
     def run_author(self, route, worker):
         return planning.implement(self.config,self.store,self.job,self.root,route,worker)
 
+    def test_optional_astra_planner_and_complexity_floor(self):
+        self.config["codex_planner_model"] = "gpt-6.3-astra"
+        self.job = dict(self.job,title="Upload during recording")
+        route = self.plan("simple")
+        self.assertEqual(route["planner_model"],"gpt-6.3-astra")
+        self.assertEqual(route["applied_route"],"Sol")
+        self.config["codex_planner_model"] = "unknown"
+        with self.assertRaises(ValueError):
+            self.plan("simple")
+
+    def test_top_author_is_distinct_from_planner(self):
+        astra = dict(model='gpt-6.3-astra',effort='medium')
+        self.config['top_coding_profiles'] = dict(codex=astra)
+        self.job = dict(self.job,title='Ordered uploads with offline retries')
+        route = self.plan('simple')
+        self.assertEqual(route['profile'],astra)
+        self.assertEqual(route['complexity'],'complex')
+        self.config['codex_planner_model'] = astra['model']
+        with self.assertRaises(ValueError):
+            self.plan('complex')
+
     def test_cloud_plan_then_qwen_and_independent_codex(self):
         bind_author(self.config,self.store,self.job)
         route = self.plan('simple')

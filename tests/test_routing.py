@@ -31,6 +31,33 @@ class RoutingTests(unittest.TestCase):
     def route(self, invoke):
         return decision(self.config,self.store,self.job,self.root,self.root,invoke)
 
+    def test_short_concurrent_and_retry_tasks_override_cheap_recommendation(self):
+        for title in ("Process while capture continues", "Ordered retries for uploads", "Persist checkpoints"):
+            self.job = dict(self.job, title=title)
+            route = self.route(self.invoke())
+            self.assertEqual(route["applied_route"],"Sol")
+            self.assertTrue(route["signals"])
+
+    def test_highest_tier_is_optional_and_provider_bound(self):
+        from kodi.routing import gemini_decision
+        self.job = dict(self.job, title='Ordered uploads with offline retries')
+        self.assertEqual(self.route(self.invoke())['applied_route'], 'Sol')
+        astra = dict(model='gpt-6.3-astra',effort='medium')
+        gemini = dict(model='gemini-4-neon-high')
+        self.config['top_coding_profiles'] = dict(codex=astra, antigravity=gemini)
+        route = self.route(self.invoke())
+        self.assertEqual(route['profile'],astra)
+        self.assertEqual(escalate(self.config,self.store,self.job,route,'failure',substantive=True),route)
+        def choose(**options):
+            return gemini_decision(self.config,self.store,self.job,self.root,**options)
+        self.assertEqual(choose()['profile'],gemini)
+        self.job = dict(self.job, title='Adjust label')
+        self.assertIsNone(choose())
+        self.assertEqual(choose(substantive=True)['profile'],gemini)
+        self.config['top_coding_profiles']['antigravity'] = astra
+        with self.assertRaises(ValueError):
+            choose()
+
     def test_routes_and_restart(self):
         for name in ('Sol', 'Terra', 'Luna'):
             with self.subTest(name=name):

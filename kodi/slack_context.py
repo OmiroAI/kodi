@@ -35,7 +35,7 @@ def missing_tool(store, job):
 
 
 def timeout_context(c, job):
-    from .incomplete import author_timeout, extension
+    from .incomplete import author_timeout, extension, attempt_limit
     from .job_control import latest
     current = c.store.get(job['id'])
     if not current or current['attempt'] != job['attempt'] or not author_timeout(c.store, current):
@@ -44,7 +44,7 @@ def timeout_context(c, job):
     previous = latest(c.store, number, 'author_extension') or {}
     seconds = (previous['seconds'] if previous.get('attempt') == job['attempt']
                else c.config.get('worker_timeout', 900))
-    detail = (f"Coding attempt {job['attempt']} of {c.config.get('max_attempts',3)} timed out "
+    detail = (f"Coding attempt {job['attempt']} of {attempt_limit(c.config, c.store, job['id'])} timed out "
               f"before the worker returned a report. Coding limit: {seconds} seconds. "
               "This does not establish whether tests passed or failed. ")
     if c.store.db.execute('SELECT 1 FROM capacity_claims WHERE job=? AND released IS NULL',

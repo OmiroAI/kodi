@@ -811,18 +811,31 @@ class Coordinator:
             elif provider == 'codex':
                 route = continuation.get('route') if continuation else capacity.call(self,job_id,'coding',provider,
                     lambda:decision(self.config,self.store,job,checkout,directory,run_worker))
+            elif provider == 'antigravity':
+                from .routing import gemini_decision
+                route = (continuation or {}).get('route') or gemini_decision(self.config,self.store,job,checkout)
             feedback=(continuation.get('feedback') or '') if continuation else ''
             substantive_failure=bool(continuation and continuation.get('substantive_failure'))
             extended = (continuation or {}).get('extension')
-            for attempt in range(job['attempt']+1 if continuation else 1,self.config.get('max_attempts',3)+1):
+            limit = incomplete.attempt_limit(self.config, self.store, job_id)
+            grant = incomplete.latest(self.store, job_id, 'turn_grant')
+            if grant and (not continuation or not route or route.get('profile') != grant['profile']
+                          or incomplete.recovery_profile(self, job) != grant['profile']):
+                raise ValueError('Expected retained recovery route')
+            for attempt in range(job['attempt']+1 if continuation else 1,limit+1):
                 if feedback and not (route and route.get('plan')):
-                    route=escalate(self.config,self.store,job,route,feedback,
-                                   substantive=substantive_failure)
+                    if provider == 'antigravity' and substantive_failure and not route:
+                        route = gemini_decision(self.config,self.store,job,checkout,substantive=True)
+                    elif provider == 'codex':
+                        route=escalate(self.config,self.store,job,route,feedback,
+                                       substantive=substantive_failure)
                 self.store.update(job_id,state='coding',attempt=attempt); self.move(job,'Coding')
                 coding_config = self.config
                 if provider == 'codex' and not (route and route.get('plan')):
                     coding_config = worker_config(self.config,route['profile']) if route else self.config
                     coding_config = author_config(coding_config,self.store,job_id)
+                elif provider == 'antigravity' and route:
+                    coding_config = dict(self.config, antigravity_model=route['profile']['model'])
                 prompt=author_prompt(self.store.delivery_contract(job_id), job, feedback)
                 if route and route.get('plan'):
                     prompt += '\nRead-only planner guidance. Verify assumptions against the checkout.\n' + route['plan']
@@ -898,9 +911,10 @@ class Coordinator:
                     if ((incomplete.correctable(author) or partial) and not author.get('status')
                             and not job['external_id'].startswith('learning:')):
                         turn = agent.checkpoint(self.store, self.store.get(job_id), checkout,
-                                                git, self.config.get('max_attempts', 3),
-                                                require_change_from=baseline if partial else None)
+                                                git, limit,
+                                                require_change_from=baseline if partial or grant else None)
                         if turn['outcome'] == 'continue':
+                            substantive_failure = incomplete.correctable(author)
                             feedback += agent.guidance(turn, author)
                             continue
                     raise DeliveryFailure('implementation_incomplete')
@@ -962,7 +976,7 @@ class Coordinator:
                 feedback='Independent review findings:\n'+json.dumps(review)
                 if review.get('blocking_findings'):
                     feedback=learning.preapproval_feedback(self.store, self.store.get(job_id), feedback)
-            raise RuntimeError('Automatic repair budget exhausted after '+str(self.config.get('max_attempts',3))+' attempts')
+            raise RuntimeError('Automatic repair budget exhausted after '+str(limit)+' attempts')
         except delayed_review.ReviewAuthorizationChanged:
             if self.store.get(job_id)['state'] not in ('done', 'cancelled'):
                 self.store.update(job_id, state='blocked', error='Review authorization changed; inspect retained work')

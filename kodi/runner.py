@@ -69,8 +69,11 @@ def git(checkout, *args):
         args = ('diff','--ignore-submodules=none',*args[1:])
     elif args[:1] == ('status',):
         args = ('status','--ignore-submodules=none','--untracked-files=all',*args[1:])
-    return subprocess.check_output(['git','-c','core.hooksPath=/dev/null',
-                                    '-c','core.fsmonitor=false',*args],cwd=checkout,text=True).strip()
+    output = subprocess.check_output(['git','-c','core.hooksPath=/dev/null',
+                                      '-c','core.fsmonitor=false',*args],cwd=checkout)
+    if args[:1] == ('ls-files',) and '-z' in args:
+        return output.decode()
+    return output.decode().replace('\r\n','\n').replace('\r','\n').strip()
 
 
 def review_workers_stopped(name, qa_host):
