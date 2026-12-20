@@ -31,10 +31,26 @@ def scope(job):
     return hashlib.sha256(json.dumps([job['repo'],job['title'],job['requirements']]).encode()).hexdigest()
 
 
-def edits(checkout, git):
+def new_files(checkout, git):
+    from .policy import changed_paths_safe
+    names = sorted(filter(None, git(checkout,'ls-files','--others','--exclude-standard','-z').split('\0')))
+    changed_paths_safe(names)
+    result = {}
+    for name in names:
+        path = Path(checkout)/name
+        if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(Path(checkout).resolve()):
+            raise ValueError('Unexpected new file in retained checkout')
+        with path.open('rb') as stream:
+            result[name] = [path.stat().st_mode, hashlib.file_digest(stream, 'sha256').hexdigest()]
+    return result
+
+
+def edits(checkout, git, *, legacy=False):
     patch = git(checkout,'diff','--binary','--no-ext-diff','--no-textconv','HEAD')
     paths = git(checkout,'status','--porcelain','-z')
     digest = hashlib.sha256((patch+'\0'+paths).encode()).hexdigest()
+    if not legacy and any(item.startswith('?? ') for item in paths.split('\0')):
+        digest = hashlib.sha256(json.dumps([digest, new_files(checkout, git)]).encode()).hexdigest()
     return digest, bool(paths)
 
 
@@ -50,7 +66,7 @@ def checkpoint(store, job, checkout, git, limit, *, require_change_from=None):
               'stalled' if digest in seen or digest == require_change_from
               or ((previous or require_change_from) and not changed) else 'continue')
     turn = dict(scope=scope(job), attempt=attempt, limit=limit, outcome=reason,
-                edits=changed, seen=seen+[digest])
+                edits=changed, seen=seen+[digest], content_hash=True)
     store.evidence(job['id'], '', 'engineering_turn', turn)
     return turn
 

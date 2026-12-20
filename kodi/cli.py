@@ -58,6 +58,7 @@ def main():
     control.add_argument('--digest', default='')
     control.add_argument('--owner-reference', default='')
     control.add_argument('--self-repair-dependency', type=int)
+    control.add_argument('--sol-turns', type=int, choices=range(1,6), default=0, help='One-time Sol medium recovery after budget exhaustion')
     control.add_argument('--diagnosis', default='', help='Non-secret diagnostic evidence for resume-incomplete')
     dashboard=sub.add_parser('dashboard', help='Serve the native Kodi operator dashboard')
     dashboard.add_argument('--host', default='127.0.0.1')
@@ -133,9 +134,9 @@ def main():
             from .delivery_lock import acquire
             with acquire(config['state_dir'], 'operator '+args.action, args.job):
                 if args.action == 'inspect-incomplete':
-                    print(json.dumps(incomplete.preview(coordinator,args.job)))
+                    print(json.dumps(incomplete.preview(coordinator,args.job,sol_turns=args.sol_turns)))
                 else:
-                    incomplete.resume(coordinator,args.job,args.digest,args.owner_reference,args.diagnosis)
+                    incomplete.resume(coordinator,args.job,args.digest,args.owner_reference,args.diagnosis,sol_turns=args.sol_turns)
             return
         if args.action != 'inspect':
             from .delivery_lock import acquire

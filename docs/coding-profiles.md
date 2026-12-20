@@ -12,6 +12,13 @@ syntax validation cannot establish provider access. Unknown/non-OpenAI IDs,
 missing selections and efforts outside the declared supported combinations fail
 before a worker dispatch. Luna does not accept ultra effort.
 
+For an optional Astra author, configure a static profile with
+`{"model":"gpt-6.3-astra","effort":"medium","supported_efforts":["medium"]}`.
+Select it by name with triage and planning off. Active triage supplies its
+own model pins. Verify the provider catalog inside each candidate image
+before deployment. An unpinned legacy job follows the CLI default, which
+can change with a harness update. Keep prior images available for rollback.
+
 The existing evidence store records immutable job selections under
 `coding_profile` and `recovery_profile`, without schema changes. Initial coding
 and ordinary repairs reuse the default snapshot; both rebase conflict repairs
@@ -54,7 +61,7 @@ Existing `usage --tasks` and `usage --daily` expose `author_runs`
 with these settings and outcomes. Tokens and provider totals keep their existing
 semantics. No credentials are included in these fields.
 
-CLI verification used installed `codex-cli 0.162.1`: `codex exec --help` accepts
+CLI verification used installed `codex-cli 0.179.0`: `codex exec --help` accepts
 `--model` and `--config key=value`. Author commands pass `--model <exact-id>` and
 `--config 'model_reasoning_effort="medium"'`, alongside existing isolation flags.
 The reasoning setting is documented in the

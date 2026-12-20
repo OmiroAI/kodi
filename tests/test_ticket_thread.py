@@ -39,6 +39,7 @@ class TicketThreadTests(unittest.TestCase):
     def test_history_survives_container_replacement_but_is_private_to_ticket(self):
         path = self.root/'model.sock'
         history = []
+        models = []
 
         class Model(BaseHTTPRequestHandler):
             def log_message(self,*args):
@@ -46,6 +47,7 @@ class TicketThreadTests(unittest.TestCase):
 
             def do_POST(self):
                 data = self.rfile.read(int(self.headers['content-length']))
+                models.append(json.loads(data)['model'])
                 history.append(b'synthetic-checkpoint' in data)
                 self.send_response(200)
                 self.send_header('Content-Type','text/event-stream')
@@ -57,17 +59,20 @@ class TicketThreadTests(unittest.TestCase):
                               dict(type='response.completed',response=dict(id='r1'))]:
                     self.wfile.write(('data: '+json.dumps(frame)+'\n\n').encode())
 
-        def invoke(key, prompt):
+        def invoke(key, prompt, model='gpt-6.1-terra'):
             session = TicketThread(self.root,key)
             home = self.root/"home"
             (home/".codex").mkdir(parents=True,exist_ok=True)
+            image = os.environ['KODI_OFFLINE_IMAGE']
+            if not history:
+                image = os.environ.get('KODI_PREVIOUS_IMAGE', image)
             args = ['docker','run','--rm','--network','none','-i','--read-only',
                     '--user',f'{os.getuid()}:{os.getgid()}','--cap-drop','ALL',
                     '--security-opt','no-new-privileges','--tmpfs','/tmp',
                     '-v',str(home)+':/home/worker',
-                    '-v',str(path)+':/run/model.sock:ro',os.environ['KODI_OFFLINE_IMAGE']]
+                    '-v',str(path)+':/run/model.sock:ro',image]
             command = ['codex','exec','--ignore-user-config','--ignore-rules','--ephemeral',
-                       '--dangerously-bypass-approvals-and-sandbox','--json','--skip-git-repo-check','--model','gpt-5',
+                       '--dangerously-bypass-approvals-and-sandbox','--json','--skip-git-repo-check','--model',model,
                        '-c','model_provider="fake"','-c','model_providers.fake.name="Offline"',
                        '-c','model_providers.fake.wire_api="responses"',
                        '-c','model_providers.fake.base_url="http://127.0.0.1:8080/v1"',
@@ -83,8 +88,9 @@ class TicketThreadTests(unittest.TestCase):
             threading.Thread(target=server.serve_forever,daemon=True).start()
             try:
                 invoke(self.key,'synthetic-checkpoint')
-                invoke(self.key,'Continue')
+                invoke(self.key,'Continue','gpt-6.1-sol')
                 invoke(binding(dict(self.job,id=2)),'Continue')
+                self.assertEqual(models, ['gpt-6.1-terra','gpt-6.1-sol','gpt-6.1-terra'])
                 self.assertEqual(history,[True,True,False])
             finally:
                 server.shutdown()

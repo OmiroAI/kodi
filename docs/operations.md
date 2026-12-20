@@ -483,8 +483,31 @@ consumes a normal attempt. The first incomplete report without an explicit
 blocker can trigger a correction. Further turns require a new observed Git
 state within the configured attempt limit. Repeated edits, returning to an
 empty checkout or exhausting the budget stop the loop. The digest covers
-tracked diffs and Git status including new filenames. Changes only to the
-contents of untracked files may be missed. An edit does not prove correctness.
+tracked diffs, Git status and the contents and modes of new regular files.
+An edit does not prove correctness.
+
+### One-time recovery after budget exhaustion
+
+An operator can grant one to five additional attempts to an idle, previously
+recovered native ticket after a completed Codex turn exhausts its budget.
+Require a rejected incomplete implementation, retained tracked edits, matching
+checkpoint, no explicit blocker and no commit or PR. Use active triage with a
+Sol medium profile and planning disabled. Inspect the actual diff and new files.
+Older checkpoints tracked only the names of new files. The inspection digest
+binds their current contents and modes as well as the grant and selected profile.
+
+```sh
+python3 -m kodi.cli job-control inspect-incomplete "$job" --sol-turns 5
+python3 -m kodi.cli job-control resume-incomplete "$job" --sol-turns 5 \
+  --digest "$digest" --owner-reference "$reference"
+```
+
+Use the digest from the inspection and a non-secret operator reference.
+Only the host CLI can grant these turns. The pinned thread resumes on Sol.
+An unchanged partial turn stops recovery. QA, review, publication and approval
+requirements remain in force. The global budget stays unchanged.
+
+### Other incomplete reports
 
 A bare `delivery_status=blocked` can describe partial work. Kodi requires
 behavioral evidence, only standard implementation fields, and a changed,

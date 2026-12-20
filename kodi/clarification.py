@@ -157,7 +157,8 @@ class Intake:
             return None
         if ready['requirements']!=job['requirements'] or origin['identity']!=self.checkout_identity(job):
             raise ValueError('Clarification continuation identity changed; inspect preserved work')
-        if job['attempt'] >= self.config.get('max_attempts',3):
+        from .incomplete import attempt_limit
+        if job['attempt'] >= attempt_limit(self.config, self.store, job['id']):
             raise DeliveryFailure('coding_budget_exhausted')
         if self.store.db.execute("SELECT 1 FROM evidence WHERE job=? AND kind='merge_uncertain' AND id>COALESCE((SELECT MAX(id) FROM evidence WHERE job=? AND kind='merge_settled'),0)",(job['id'],job['id'])).fetchone():
             raise ValueError('Uncertain remote mutation; reconcile before clarification continuation')

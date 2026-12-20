@@ -3,7 +3,7 @@ import hashlib
 import json
 import re
 
-POLICY = 'coding-routing-v1'
+POLICY = 'coding-routing-v2'
 CATEGORIES = ('mechanical', 'bounded', 'complex', 'sensitive')
 FIELDS = {'profile', 'category', 'reason', 'uncertain', 'needs_clarification'}
 
@@ -54,6 +54,25 @@ def validate(value):
     return value
 
 
+def risk_signals(job):
+    """Independent behavior requirements, not ticket length or token estimates."""
+    text = job['title'] + '\n' + job['requirements']
+    patterns = {
+        'sensitive': r'auth(?:entication|orization)?|security|migration|permissions?|deploy\w*|workflow',
+        'concurrent': r'concurren\w*|simultaneous\w*|parallel|race condition|while .{0,48}(?:continues?|running|active)|during (?:recording|capture)',
+        'state': r'stateful|persist\w*|checkpoints?|resum\w*|durable|exactly once|deduplicat\w*',
+        'recovery': r'retr(?:y|ies|ying)|offline|interrupt\w*|reconnect\w*|recover\w*',
+        'ordering': r'order(?:ed|ing)|out.of.order|duplicates?|partial chunk|without duplication',
+        'transfer': r'uploads?|downloads?|remote service|providers?|sync(?:hroniz\w*)?',
+    }
+    return [name for name, pattern in patterns.items()
+            if re.search(r'\b(?:' + pattern + r')\b', text, re.I)]
+
+
+def requires_sol(signals):
+    return bool({'concurrent', 'sensitive', 'state'}.intersection(signals) or len(signals) >= 2)
+
+
 def decision(config, store, job, checkout, directory, invoke):
     from .worker_lifecycle import worker_active
     worker_active.set(False)
@@ -74,7 +93,7 @@ def decision(config, store, job, checkout, directory, invoke):
                 raise RuntimeError('Missing business requirements: clarification required')
             return previous
     result = dict(input_hash=digest, base_commit=base, policy_version=POLICY,
-                  recommendation=None, applied_route='Sol', fallback_reason=None,
+                  signals=risk_signals(job), recommendation=None, applied_route='Sol', fallback_reason=None,
                   profile=value['profiles']['Sol'], clarification=False, escalated=False)
     try:
         if len(material) > value.get('context_chars', 16000):
@@ -85,6 +104,8 @@ def decision(config, store, job, checkout, directory, invoke):
                   '(1-300 characters), uncertain (boolean), needs_clarification (boolean). '
                   'Luna: mechanical explicit verified edits; Terra: bounded established patterns; '
                   'Sol: complex, stateful, concurrent, cross-component or sensitive work. '
+                  'Choose for reliable completion, not token savings. Prefer Sol for interacting '
+                  'failure modes, ordering across retries, or changes spanning capture, storage and UI. '
                   'Missing business requirements require clarification; never invent them.\n' + material)
         triage_config = worker_config(config, value['profiles']['Luna'])
         triage_config['worker_timeout'] = value.get('timeout', 30)
@@ -99,11 +120,9 @@ def decision(config, store, job, checkout, directory, invoke):
             result['clarification'] = True
         elif mode == 'active':
             route = recommendation['profile']
-            sensitive = re.search(r'\b(auth(?:entication|orization)?|security|migration|concurren\w*|stateful|permissions?|deploy\w*|workflow)\b',
-                                  job['title']+' '+job['requirements'], re.I)
             if recommendation['category'] == 'bounded' and route == 'Luna':
                 route = 'Terra'
-            if sensitive or recommendation['category'] in ('complex', 'sensitive'):
+            if requires_sol(result['signals']) or recommendation['category'] in ('complex', 'sensitive'):
                 route = 'Sol'
             result['applied_route'] = route
             result['profile'] = value['profiles'][route]

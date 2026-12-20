@@ -814,7 +814,12 @@ class Coordinator:
             feedback=(continuation.get('feedback') or '') if continuation else ''
             substantive_failure=bool(continuation and continuation.get('substantive_failure'))
             extended = (continuation or {}).get('extension')
-            for attempt in range(job['attempt']+1 if continuation else 1,self.config.get('max_attempts',3)+1):
+            limit = incomplete.attempt_limit(self.config, self.store, job_id)
+            grant = incomplete.latest(self.store, job_id, 'sol_upgrade')
+            if grant and (not continuation or not route or route.get('profile') != grant['profile']
+                          or incomplete.sol_profile(self, job) != grant['profile']):
+                raise ValueError('Expected retained Sol recovery route')
+            for attempt in range(job['attempt']+1 if continuation else 1,limit+1):
                 if feedback and not (route and route.get('plan')):
                     route=escalate(self.config,self.store,job,route,feedback,
                                    substantive=substantive_failure)
@@ -898,9 +903,10 @@ class Coordinator:
                     if ((incomplete.correctable(author) or partial) and not author.get('status')
                             and not job['external_id'].startswith('learning:')):
                         turn = agent.checkpoint(self.store, self.store.get(job_id), checkout,
-                                                git, self.config.get('max_attempts', 3),
-                                                require_change_from=baseline if partial else None)
+                                                git, limit,
+                                                require_change_from=baseline if partial or grant else None)
                         if turn['outcome'] == 'continue':
+                            substantive_failure = incomplete.correctable(author)
                             feedback += agent.guidance(turn, author)
                             continue
                     raise DeliveryFailure('implementation_incomplete')
@@ -962,7 +968,7 @@ class Coordinator:
                 feedback='Independent review findings:\n'+json.dumps(review)
                 if review.get('blocking_findings'):
                     feedback=learning.preapproval_feedback(self.store, self.store.get(job_id), feedback)
-            raise RuntimeError('Automatic repair budget exhausted after '+str(self.config.get('max_attempts',3))+' attempts')
+            raise RuntimeError('Automatic repair budget exhausted after '+str(limit)+' attempts')
         except delayed_review.ReviewAuthorizationChanged:
             if self.store.get(job_id)['state'] not in ('done', 'cancelled'):
                 self.store.update(job_id, state='blocked', error='Review authorization changed; inspect retained work')

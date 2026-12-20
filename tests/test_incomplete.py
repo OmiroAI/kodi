@@ -296,3 +296,47 @@ class ResumeTest(unittest.TestCase):
         self.c.config['max_attempts'] = 1
         with self.assertRaises(ValueError):
             incomplete.preview(self.c,1)
+
+    def test_exhausted_upgrade_scoped_to_ticket_and_reviewed_files(self):
+        from kodi import agent
+        from kodi.model_options import bind_author
+        c = self.c
+        c.config.update(max_attempts=10, coding_routing=dict(mode='active', profiles={
+            name:dict(model='gpt-6.1-'+name.lower(), effort='medium')
+            for name in ('Sol','Terra','Luna')}))
+        bind_author(c.config,c.store,c.store.get(1))
+        incomplete.resume(c,1,incomplete.preview(c,1)['digest'],'initial')
+        c.board.move(c.config['board'],c.store.get(1)['board_id'],'Blocked')
+        c.store.update(1,state='blocked',attempt=10,error='delivery_incomplete: unfinished')
+        c.store.evidence(1,'','delivery_rejected',dict(contract=c.store.delivery_contract(1),
+                         author_report=json.dumps(dict(delivery_status='incomplete'))))
+        incomplete.failures.record(c.store,1,'author','10',incomplete.failures.DeliveryFailure(),completed=True)
+        new = self.file.parent/' new'
+        new.write_text('A')
+        job = c.store.get(1)
+        before = agent.edits(new.parent,incomplete.git)[0]
+        new.write_text('B')
+        self.assertNotEqual(before,agent.edits(new.parent,incomplete.git)[0])
+        agent.checkpoint(c.store,job,new.parent,incomplete.git,10)
+        for turns in (0,6,-1):
+            with self.assertRaises(ValueError):
+                incomplete.preview(c,1,sol_turns=turns)
+        c.config['repos']['demo']['superprivate'] = True
+        with self.assertRaises(ValueError):
+            incomplete.preview(c,1,sol_turns=5)
+        c.config['repos']['demo']['superprivate'] = False
+        plan = incomplete.preview(c,1,sol_turns=5)
+        with self.assertRaises(ValueError):
+            incomplete.resume(c,1,plan['digest'],'owner',sol_turns=4)
+        incomplete.resume(c,1,plan['digest'],'owner',sol_turns=5)
+        self.assertEqual(incomplete.attempt_limit(c.config,c.store,1),15)
+        self.assertEqual(incomplete.attempt_limit(c.config,c.store,2),10)
+        self.assertEqual(incomplete.continuation(Intake(c),c.store.get(1))['route']['profile'],
+                         dict(model='gpt-6.1-sol',effort='medium'))
+        new.write_text('C')
+        with self.assertRaises(ValueError):
+            incomplete.continuation(Intake(c),c.store.get(1))
+        new.write_text('B')
+        c.store.update(1,state='blocked',error='delivery_incomplete: unfinished')
+        with self.assertRaises(ValueError):
+            incomplete.preview(c,1,sol_turns=5)

@@ -14,9 +14,10 @@ simple, moderate, or complex. The implementation worker receives that plan.
 
 - **Complexity.** A mechanical edit is simple. A bounded behavior change is
   moderate. Cross-component, concurrency-sensitive, security-sensitive, or
-  ambiguous work is complex. The planner chooses the tier. Operator configuration
+  ambiguous work is complex. The planner proposes the tier. The Codex risk checks below can raise it. Operator configuration
   supplies the exact implementation models in `coding_routing.profiles` under
-  `Luna`, `Terra`, and `Sol`; Astra uses `gpt-6-astra`.
+  `Luna`, `Terra`, and `Sol`. The planner defaults to `gpt-6-astra`. Set the top-level
+  `codex_planner_model` to `gpt-6.3-astra` to select the newer planner.
 - **Fallback.** On the cloud-permitted simple route, an absent local endpoint
   selects Luna. A finished local worker failure can hand off to Luna when the
   checkout is clean and no capacity reservation remains. Partial edits or
@@ -33,7 +34,7 @@ The [repository settings below](#repository-author-selection) cover the local
 sockets and model pins. With planning disabled, Codex follows the existing
 profile and triage settings described below.
 
-## Legacy Codex triage
+## Codex triage without planning
 
 Routing defaults off and uses the existing Codex login, worker image and proxy.
 Private operator config may set `coding_routing` with `mode` (`off`, `shadow`,
@@ -53,7 +54,14 @@ business requirements block coding. Decisions, including failed triage and
 escalation evidence, use the existing durable evidence store. Input, policy,
 configuration or base changes invalidate reuse. Interrupted checkouts still
 require operator inspection; this feature does not automatically resume them.
-A substantive QA test failure or concrete blocking review finding escalates a
+Concurrent, sensitive and stateful work goes to Sol even for a short ticket.
+Two combined signals among recovery, ordering and transfer also select Sol.
+For example, retrying uploads while preserving order is complex. These rules
+apply to active triage and cloud planning. Review the recorded signals when
+a keyword overestimates the work.
+
+A correctable incomplete report with a continuation checkpoint, a substantive
+QA test failure or a concrete blocking review finding escalates a
 lower profile once on the next existing coding attempt, retaining its checkout
 and budgets. Operational and ambiguous feedback leaves the profile unchanged.
 QA escalation requires exit code 1 and a test-failure diagnostic; missing exit

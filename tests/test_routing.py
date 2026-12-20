@@ -31,6 +31,13 @@ class RoutingTests(unittest.TestCase):
     def route(self, invoke):
         return decision(self.config,self.store,self.job,self.root,self.root,invoke)
 
+    def test_short_concurrent_and_retry_tasks_override_cheap_recommendation(self):
+        for title in ("Process while capture continues", "Ordered retries for uploads", "Persist checkpoints"):
+            self.job = dict(self.job, title=title)
+            route = self.route(self.invoke())
+            self.assertEqual(route["applied_route"],"Sol")
+            self.assertTrue(route["signals"])
+
     def test_routes_and_restart(self):
         for name in ('Sol', 'Terra', 'Luna'):
             with self.subTest(name=name):
