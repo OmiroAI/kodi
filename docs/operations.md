@@ -471,8 +471,17 @@ empty checkout or exhausting the budget stop the loop. The digest covers
 tracked diffs and Git status including new filenames. Changes only to the
 contents of untracked files may be missed. An edit does not prove correctness.
 
+A bare `delivery_status=blocked` can describe partial work. Kodi requires
+behavioral evidence, only standard implementation fields, and a changed,
+nonempty checkout during that turn before continuing. A structured blocker,
+question or permission request stops this path. A claim in free text cannot
+authorize additional capabilities. The next attempt receives bounded
+evidence as untrusted context and runs under the same permission policy.
+
 For a ticket blocked before these checkpoints existed, the existing inspection
-and resume commands can admit tracked edits after clean recovery once. They
+and resume commands can admit tracked edits after clean recovery once.
+A later bare partial report after a tracked recovery also permits one inspected
+resume if the tracked patch changed and no engineering checkpoint exists. Both paths
 require a completed attempt, a subsequent rejection, an unchanged index,
 branch, requirements and base, and a fresh matching checkout digest. A business question still uses
 clarification. No repair grants publication or merge authority.

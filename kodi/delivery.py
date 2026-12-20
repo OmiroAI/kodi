@@ -99,7 +99,9 @@ def coding_guidance(contract, *, repair=False):
         'behavior, check repeated input and interruption at the affected write boundary. '
         'Separate required outcomes from assumptions about how to implement them. '
         'An absent feature or the need to redesign code is not by itself a blocker. '
-        'Implement feasible parts and test them. If blocked, identify the exact unmet requirement, '
+        'Implement feasible parts and test them. Use delivery_status=incomplete for partial progress. '
+        'For a concrete stop use delivery_status=blocked and an explicit blocker field. '
+        'For missing authority include permission_request. If blocked, identify the exact unmet requirement, '
         'the concrete constraint and what you tried. Do not assume stronger guarantees than requested.'
     )
     if repair:

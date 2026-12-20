@@ -168,6 +168,40 @@ class ResumeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             incomplete.preview(c,1)
 
+    def test_bare_block_requires_evidence_and_no_stop_fields(self):
+        report=dict(delivery_status='blocked',behavioral_evidence=['New test passed'])
+        self.assertTrue(incomplete.partial_block(report))
+        for key in ('blocker','permission_request','needs_input','question','status','unknown_stop'):
+            self.assertFalse(incomplete.partial_block(dict(report,**{key:'stop'})))
+        self.assertFalse(incomplete.partial_block(dict(report,behavioral_evidence=[])))
+
+    def test_old_partial_report_requires_changed_patch_and_current_inspection(self):
+        c=self.c
+        c.config['max_attempts']=6
+        incomplete.resume(c,1,self.digest,'owner')
+        def reject(attempt):
+            c.board.move(c.config['board'],c.store.get(1)['board_id'],'Blocked')
+            c.store.update(1,state='blocked',attempt=attempt,error='delivery_incomplete: partial')
+            incomplete.failures.record(c.store,1,'author',str(attempt),incomplete.failures.DeliveryFailure(),completed=True)
+            c.store.evidence(1,'','delivery_rejected',dict(contract=c.store.delivery_contract(1),
+                         author_report=json.dumps(dict(delivery_status='blocked',behavioral_evidence=['Test passed']))))
+        reject(2)
+        with self.assertRaises(ValueError):
+            incomplete.preview(c,1)
+        self.file.write_text('test coverage')
+        plan=incomplete.preview(c,1)
+        self.assertTrue(plan['partial'])
+        self.file.write_text('other')
+        with self.assertRaises(ValueError):
+            incomplete.resume(c,1,plan['digest'],'owner')
+        self.file.write_text('test coverage')
+        incomplete.resume(c,1,plan['digest'],'owner')
+        self.assertTrue(incomplete.continuation(Intake(c),c.store.get(1)))
+        self.file.write_text('new edit')
+        reject(3)
+        with self.assertRaises(ValueError):
+            incomplete.preview(c,1)
+
     def test_guidance_cannot_replace_permission_or_clarification(self):
         self.second_rejection(permission_request=True)
         with self.assertRaises(ValueError):

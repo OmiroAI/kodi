@@ -829,6 +829,7 @@ class Coordinator:
                     raise ValueError('Invalid project worker image')
                 if repo.get('worker_image') and repo.get('worker_guidance'):
                     prompt += '\nOperator build instructions:\n' + repo['worker_guidance']
+                baseline = agent.edits(checkout, git)[0]
                 def dispatch_author(actual, config):
                     if extended and extended['attempt'] == attempt:
                         config = dict(config, worker_timeout=extended['seconds'])
@@ -880,10 +881,12 @@ class Coordinator:
                     self.store.evidence(job_id, '', 'delivery_rejected', {
                         'author_report': json.dumps(author)[:16000], 'reason': reason,
                         'contract': self.store.delivery_contract(job_id)})
-                    if (incomplete.correctable(author) and not author.get('status')
+                    partial = incomplete.partial_block(author)
+                    if ((incomplete.correctable(author) or partial) and not author.get('status')
                             and not job['external_id'].startswith('learning:')):
                         turn = agent.checkpoint(self.store, self.store.get(job_id), checkout,
-                                                git, self.config.get('max_attempts', 3))
+                                                git, self.config.get('max_attempts', 3),
+                                                require_change_from=baseline if partial else None)
                         if turn['outcome'] == 'continue':
                             feedback += agent.guidance(turn, author)
                             continue

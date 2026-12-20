@@ -51,7 +51,8 @@ never authorize a PR.
 
 Kodi can [continue an incomplete implementation](operations.md#incomplete-implementations)
 in the same checkout within the remaining attempt budget. After the first
-correction, further attempts require a new observed Git state. Explicit
+correction, further attempts require a new observed Git state. A bare blocked
+label with behavioral evidence requires fresh edits even on the first attempt. Structured
 blockers and permission requests stop automatic continuation. Each candidate
 still needs independent checks and human approval.
 
